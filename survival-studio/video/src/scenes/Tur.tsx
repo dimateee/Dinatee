@@ -106,7 +106,7 @@ export const StartArch: React.FC<{ frame: number; flash?: number }> = ({ frame, 
     <path d="M 120 1060 L 120 640 M 960 1060 L 960 640 M 100 660 L 980 660" stroke="#C8C8D0" strokeWidth={16} />
     {Array.from({ length: 7 }, (_, i) => <path key={i} d={`M ${180 + i * 120} 660 Q ${200 + i * 120} 860 ${240 + i * 120} 1060`} stroke="#D42A2A" strokeWidth={4} fill="none" />)}
     <rect x={300} y={560} width={560} height={80} fill="#2A2238" stroke={LN} strokeWidth={4} />
-    <text x={580} y={612} textAnchor="middle" fontFamily="Inter Display" fontWeight={900} fontSize={34} fill="#FFFFFF">ПЕРВЕНСТВО РОССИИ</text>
+    <text x={580} y={612} textAnchor="middle" fontFamily="Inter Display" fontWeight={900} fontSize={34} fill="#FFFFFF">КУБОК КОНДРАТЬЕВА</text>
     {/* арка */}
     <path d="M 60 1500 L 60 900 Q 60 760 200 760 L 880 760 Q 1020 760 1020 900 L 1020 1500 L 900 1500 L 900 920 Q 900 880 860 880 L 220 880 Q 180 880 180 920 L 180 1500 Z" fill="#D9408A" stroke={LN} strokeWidth={6} />
     <path d="M 90 1480 L 90 910 Q 90 790 210 790 L 870 790" stroke="#FF9ACA" strokeWidth={14} fill="none" opacity={0.7} strokeLinecap="round" />
