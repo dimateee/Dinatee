@@ -123,11 +123,16 @@ def sfx(kind):
     raise KeyError(kind)
 
 EV = {
-    "bee-1": [(ts("трубит"), "fanfare"), (ts("ахнули"), "gasp"), (ts("быстрый"), "zip"), (ts("гриша"), "boing"), (ts("соня"), "boing"),
+    "bee-1": lambda: [(ts("трубит"), "fanfare"), (ts("ахнули"), "gasp"), (ts("быстрый"), "zip"), (ts("гриша"), "boing"), (ts("соня"), "boing"),
               (ts("бзз"), "boing"), (ts("пусто"), "sad"), (ts("храпит"), "snore"), (ts("танец-восьмерку"), "chime"), (ts("туда"), "whoosh"),
               (ts("собирают"), "zip"), (ts("застрял"), "boing"), (ts("тянет"), "strain"), (ts("чпок"), "pop"), (ts("лужу"), "splash"),
               (ts("золотую"), "ding"), (ts("лайк"), "pop")],
-}[A.ep]
+    "tur-1": lambda: [(ts("лес"), "whoosh"), (ts("кубок"), "fanfare"), (ts("ровно"), "boing"), (ts("урагана"), "whoosh"), (ts("рыжий"), "boing"),
+              (ts("малой"), "boing"), (ts("старт"), "ding"), (ts("вылетает"), "zip"), (ts("хлопает"), "pop"), (ts("нет"), "gasp"),
+              (ts("тучами"), "sad"), (ts("болоту"), "splash"), (ts("болоту", 2), "splash"), (ts("болото"), "splash"), (ts("голову"), "boing"),
+              (ts("облизывает"), "pop"), (ts("вверх"), "chime"), (ts("старт", 2), "sad"), (ts("компас", 2), "ding"), (ts("привезли"), "fanfare"),
+              (ts("пиши"), "pop")],
+}[A.ep]()
 fx = np.zeros(L)
 for t0, kind in EV:
     s_ = sfx(kind); i0 = int(t0 * SR); n = min(len(s_), L - i0)
