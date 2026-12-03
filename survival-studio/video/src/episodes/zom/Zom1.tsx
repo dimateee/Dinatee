@@ -5,15 +5,14 @@ import data from "../../captions/zom1.words.json";
 import { Grain } from "../../ui/Grain";
 import { useFonts } from "../../useFonts";
 import { SRYV } from "../../style/palette";
-import { F_ARTUR, F_ME, F_MISHA } from "../../rig/Figure";
-import { NEUTRAL } from "../../rig/Hero";
-import { Person, sitPose } from "../../scenes/Db";
+import { AnimeChar, A_ARTUR, A_ME, A_MISHA, NameCard } from "../../rig/Anime";
 import { TowerHUD } from "../../scenes/Zom";
-import { Embers, Flicker, FogDrift, Plate, SilDefs, Vignette } from "../../scenes/Zom3d";
+import { Embers, Flicker, Vignette } from "../../scenes/Zom3d";
+import { ArmClose, Bathroom, BurningCity, Elevator, Room, ShaftUp, Stairwell, TowerOutside, Well } from "../../scenes/ZomAnime";
 import { idxIn, merge, ramp, sm, Stamp, wordAt } from "../svet/shared";
 
 /*
- * «30 этаж». Серия 1 «Лифт» — v2: 3D-кадры из Blender (LESSONS Б32), люди силуэтами в контровом свете.
+ * «30 этаж». Серия 1 «Лифт» — v3: аниме-стиль (LESSONS Б33): рисованные фоны + аниме-персонажи (rig/Anime).
  */
 export const FPS = 30;
 const WORDS = (data as { words: Word[] }).words;
@@ -32,9 +31,9 @@ const ACC: [string, number, "yellow" | "red"][] = [
 const ACCENTS = Object.fromEntries(ACC.map(([w, n, c]) => [idxIn(CW, w, n), c]).filter(([i]) => (i as number) >= 0)) as Record<number, "yellow" | "red">;
 
 const tNo = W("не"), tLight = W("свет"), tOff = W("вырубят"), tScream = W("крик"), tSafe = W("сами"), tMistake = W("ошибку."), tUs = W("нас"),
-  tMe = W("я,"), tMisha = W("миша"), tArtur = W("артур."), tBand = W("перебинтована."), tR1 = W("правило"), tTwo = W("два"), t300 = W("триста"),
-  tR2 = W("второе."), tFill = W("набираем"), t200 = W("двести"), tR3 = W("третье."), tTen = W("десять"), tR4 = W("четвёртое."), tInside = W("внутри."),
-  tPaper = W("бумаге"), tFort = W("крепость."), tProblem = W("была"), tNight = W("ночью", 2), tTeeth = W("следы"),
+  tStuck = W("застрянешь"), tMe = W("я,"), tMisha = W("миша"), tArtur = W("артур."), tBand = W("перебинтована."), tR1 = W("правило"), tTwo = W("два"), t300 = W("триста"),
+  tR2 = W("второе."), tFill = W("набираем"), t200 = W("двести"), tR3 = W("третье."), tTen = W("десять"), tR4 = W("четвёртое."), tBelow = W("внизу"), tInside = W("внутри."),
+  tPaper = W("бумаге"), tFort = W("крепость."), tProblem = W("была"), tNight = W("ночью", 2), tUnwrap = W("разматывает"), tTeeth = W("следы"),
   tForehead = W("лоб"), tStare = W("он"), tChoice = W("что"), tA = W("запер"), tB = W("или"), tWrite = W("пиши."), tNext = W("следующая");
 
 type Scene = "cold" | "shaft" | "safe" | "chars" | "band" | "r1" | "r2" | "r3" | "r4" | "fort" | "problem" | "bite" | "fever" | "stare" | "choice";
@@ -48,23 +47,11 @@ const sceneAt = (t: number) => { let cur: Scene = "cold", start = 0, end = VOICE
   return { s: cur, f: t - start, d: end - start }; };
 const waveAt = (t: number) => interpolate(t, [tLight, tSafe, tInside, tInside + 1, VOICE_END + TAIL], [3, 5, 5, 6, 6.5], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
 
-/* Силуэты в квартире на фоне окна */
-const GY = 1580;
-const Silhouettes: React.FC<{ frame: number; mode: "three" | "stare" }> = ({ frame, mode }) => (
-  <svg viewBox="0 0 1080 1920" width={1080} height={1920} style={{ position: "absolute", inset: 0 }}>
-    <SilDefs />
-    <g filter="url(#silRim)">
-      {mode === "three" ? (<>
-        <Person x={250} y={GY} s={1.9} look={F_ME} pose={{ ...NEUTRAL, torso: 3, head: 4 + Math.sin(frame / 40) * 2, expr: { ...NEUTRAL.expr } }} />
-        <Person x={500} y={GY} s={1.9} look={F_MISHA} pose={sitPose(frame + 20)} />
-        <Person x={820} y={GY} s={1.9} look={F_ARTUR} flip pose={{ ...NEUTRAL, torso: 8, head: 2, armL: { sh: -40, el: -70, wr: 0 }, armR: { sh: 6, el: -10, wr: 0 }, expr: { ...NEUTRAL.expr } }} />
-      </>) : (<>
-        <Person x={520} y={GY + 10} s={1.9} look={F_MISHA} lie pose={{ ...NEUTRAL, expr: { ...NEUTRAL.expr, blink: 1 }, armL: { sh: 20, el: -10, wr: 0 }, armR: { sh: 10, el: -20, wr: 0 } }} />
-        <Person x={760} y={GY} s={2.1} look={F_ARTUR} flip pose={{ ...NEUTRAL, torso: 14, head: 26 + Math.sin(frame / 50) * 2, armL: { sh: 4, el: -8, wr: 0 }, armR: { sh: 8, el: -6, wr: 0 }, expr: { ...NEUTRAL.expr } }} />
-      </>)}
-    </g>
-  </svg>
+/* Аниме-кадр с персонажами поверх фона */
+const Chars: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <svg viewBox="0 0 1080 1920" width={1080} height={1920} style={{ position: "absolute", inset: 0 }}>{children}</svg>
 );
+const blinkAt = (frame: number, seed = 0) => ((frame + seed * 37) % 97 < 4 ? 1 : 0);
 
 export const Zom1: React.FC<{ withAudio?: boolean }> = ({ withAudio = true }) => {
   useFonts();
@@ -77,61 +64,76 @@ export const Zom1: React.FC<{ withAudio?: boolean }> = ({ withAudio = true }) =>
   const punch = cuts.reduce((m, c) => Math.max(m, t >= c && t < c + 0.35 ? 1 - (t - c) / 0.35 : 0), 0);
   const shake = s === "cold" ? Math.sin(frame * 2.7) * 9 : s === "shaft" && t >= tScream ? Math.sin(frame * 3) * 6 : s === "r1" && t >= tTwo && t < tTwo + 0.5 ? Math.sin(frame * 3) * 14 : 0;
   const dip = Math.max(0, 1 - f / 0.15) * (s === "cold" ? 0 : 0.85);
-  const zoomChar = (): { s: number; x: number; y: number } => {
-    if (t < tMe - 0.2) return { s: 1.05, x: 0, y: 0 };
-    if (t < tMisha - 0.2) return { s: 1.8, x: 520, y: -300 };
-    if (t < tArtur - 0.4) return { s: 1.8, x: 70, y: -120 };
-    return { s: 1.8, x: -500, y: -280 };
-  };
-  const zc = zoomChar();
+  const bob = Math.sin(frame / 22) * 5;
+  const who = t < tMe - 0.2 ? "all" : t < tMisha - 0.2 ? "me" : t < tArtur - 0.4 ? "misha" : "artur";
   return (
     <AbsoluteFill style={{ backgroundColor: "#05060A", overflow: "hidden" }}>
       <AbsoluteFill style={{ transform: `translate(${shake}px, 0)` }}>
-        {s === "cold" && (<><Plate src="zom1/elev.jpg" k={t / tLight} from={{ s: 1.05, x: 0, y: 0 }} to={{ s: 1.35, x: 0, y: 60 }} /><Flicker frame={frame} amount={0.6} /></>)}
-        {s === "shaft" && (<>
-          <Plate src="zom1/shaft.jpg" k={k} from={{ s: 1.0, x: 0, y: 0 }} to={{ s: 1.3, x: 0, y: 0 }} filter={t >= tOff ? "brightness(0.6)" : undefined} />
-          {t >= tScream && <svg viewBox="0 0 1080 1920" width={1080} height={1920} style={{ position: "absolute", inset: 0 }}>
-            {[0, 1, 2, 3].map((i) => { const p = ((t * 0.8 + i / 4) % 1); return <circle key={i} cx={540} cy={960} r={60 + p * 900} fill="none" stroke="#FF3B30" strokeWidth={10 * (1 - p)} opacity={(1 - p) * 0.9} />; })}
-          </svg>}
-          {t >= tOff && <Flicker frame={frame} amount={0.4} />}
+        {s === "cold" && (<div style={{ position: "absolute", inset: 0, transform: `scale(${1.0 + 0.25 * sm(Math.min(1, t / tLight))})` }}>
+          <Elevator frame={frame} gap={0.2 + 0.6 * sm(ramp(t, 0.2, 1.4))} hands={ramp(t, tNo - 0.3, 1.0)} red={t >= tNo ? 1 : 0.3} /><Flicker frame={frame} amount={0.5} />
+        </div>)}
+        {s === "shaft" && t < tStuck - 0.1 && (<>
+          <Elevator frame={frame} gap={0.8} hands={1} red={1} />
+          {t >= tOff && <Flicker frame={frame} amount={0.85} />}
         </>)}
-        {s === "safe" && (<><Plate src="zom1/city.jpg" k={k} from={{ s: 1.05, x: 0, y: 40 }} to={{ s: 1.25, x: 0, y: -40 }} /><Embers frame={frame} n={60} /><FogDrift frame={frame} opacity={0.15} color="255,140,80" /></>)}
-        {s === "chars" && (
-          <div style={{ position: "absolute", inset: 0, transition: "none", transform: `translate(${zc.x * sm(ramp(f, 0, 0.6))}px, ${zc.y * sm(ramp(f, 0, 0.6))}px) scale(${zc.s})`, transformOrigin: "50% 50%" }}>
-            <Plate src="zom1/apartment.jpg" k={k} from={{ s: 1.02, x: 0, y: 0 }} to={{ s: 1.06, x: 0, y: 0 }} />
-            <Silhouettes frame={frame} mode="three" /><Embers frame={frame} n={20} />
-          </div>
-        )}
-        {s === "band" && <Plate src="zom1/arm0.jpg" k={k} from={{ s: 1.0, x: 0, y: 0 }} to={{ s: 1.2, x: -40, y: 0 }} />}
-        {s === "r1" && (t < tTwo - 0.1
-          ? <Plate src="zom1/stairs.jpg" k={k} from={{ s: 1.0, x: 0, y: 0 }} to={{ s: 1.1, x: 0, y: -40 }} />
-          : <Plate src="zom1/stairs_w.jpg" k={(t - tTwo) / (tR2 - tTwo)} from={{ s: 1.12, x: 0, y: -40 }} to={{ s: 1.2, x: 0, y: -60 }} />)}
-        {s === "r1" && <FogDrift frame={frame} opacity={0.12} />}
-        {s === "r2" && (<>
-          <Plate src="zom1/bath0.jpg" k={k} from={{ s: 1.0, x: 0, y: 0 }} to={{ s: 1.12, x: 0, y: 0 }} />
-          <Plate src="zom1/bath1.jpg" k={k} from={{ s: 1.0, x: 0, y: 0 }} to={{ s: 1.12, x: 0, y: 0 }} opacity={sm(ramp(t, tFill - 0.3, tR3 - tFill))} />
+        {s === "shaft" && t >= tStuck - 0.1 && t < tScream - 0.6 && (<>
+          <div style={{ position: "absolute", inset: 0, background: "radial-gradient(ellipse at 50% 20%, #4A0E12 0%, #120406 60%, #050203 100%)" }} />
+          <Chars><AnimeChar id="mesh" x={540} y={880 + bob} s={2.3} look={A_ME} expr="fear" sweat lookY={-1} rim="#FF3B30" light={1} blink={blinkAt(frame)} /></Chars>
+          <div style={{ position: "absolute", inset: 0, background: "#FF1A10", opacity: 0.12 + 0.08 * Math.sin(frame / 6), mixBlendMode: "multiply" }} />
         </>)}
-        {s === "r3" && (<>
-          <Plate src="zom1/well.jpg" k={k} from={{ s: 1.0, x: 0, y: 0 }} to={{ s: 1.4, x: 0, y: 0 }} />
-          <svg viewBox="0 0 1080 1920" width={1080} height={1920} style={{ position: "absolute", inset: 0 }}>
-            {[0, 1, 2].map((i) => { const p = ((t * 0.7 + i / 3) % 1); return <rect key={i} x={540 - (1 - p) * 500} y={960 - (1 - p) * 500} width={(1 - p) * 1000} height={(1 - p) * 1000} fill="none" stroke="#FF6B5E" strokeWidth={8 * (1 - p) + 1} opacity={0.8 * (1 - p)} />; })}
-          </svg>
+        {s === "shaft" && t >= tScream - 0.6 && <div style={{ position: "absolute", inset: 0, transform: `scale(${1 + 0.2 * sm(ramp(t, tScream - 0.6, 2))})` }}><ShaftUp frame={frame} dark={0.3} scream={ramp(t, tScream, 0.3)} /></div>}
+        {s === "safe" && (<div style={{ position: "absolute", inset: 0, transform: `scale(${1.05 + 0.12 * sm(k)}) translateY(${-30 * k}px)` }}>
+          <svg viewBox="0 0 1080 1920" width={1080} height={1920} style={{ position: "absolute", inset: 0 }}><BurningCity id="safe" frame={frame} horizon={1150} /></svg>
+          <Embers frame={frame} n={50} />
+        </div>)}
+        {s === "chars" && (<>
+          <Room id="rm" frame={frame} />
+          {who === "all" && (<div style={{ position: "absolute", inset: 0, transform: `scale(${1 + 0.05 * k})` }}><Chars>
+            <AnimeChar id="ca" x={810} y={1230 + bob} s={1.15} look={A_ARTUR} expr="smile" light={-1} bandage lookX={-0.6} blink={blinkAt(frame, 2)} />
+            <AnimeChar id="cm" x={540} y={1440} s={1.0} look={A_MISHA} expr="neutral" light={1} lookX={0.3} blink={blinkAt(frame, 1)} />
+            <AnimeChar id="ce" x={270} y={1300 - bob} s={1.15} look={A_ME} expr="determined" light={1} lookX={0.4} blink={blinkAt(frame)} />
+          </Chars></div>)}
+          {who !== "all" && (<div style={{ position: "absolute", inset: 0, transform: `scale(${1.04 + 0.04 * sm(ramp(t, who === "me" ? tMe : who === "misha" ? tMisha : tArtur, 1.5))})` }}>
+            <div style={{ position: "absolute", inset: 0, background: "rgba(5,3,10,.35)" }} />
+            <Chars>
+              {who === "me" && <AnimeChar id="z1" x={540} y={900 + bob} s={2.3} look={A_ME} expr="determined" light={1} blink={blinkAt(frame)} />}
+              {who === "misha" && <AnimeChar id="z2" x={540} y={950 + bob} s={2.5} look={A_MISHA} expr="neutral" light={1} lookX={-0.3} blink={blinkAt(frame, 1)} />}
+              {who === "artur" && <AnimeChar id="z3" x={540} y={880 + bob} s={2.2} look={A_ARTUR} expr="smile" light={-1} bandage lookX={0.2} blink={blinkAt(frame, 2)} />}
+              {who === "me" && <NameCard k={ramp(t, tMe - 0.1, 0.35)} name="Я" sub="17 лет · старший брат" color="#2E6FD8" y={300} />}
+              {who === "misha" && <NameCard k={ramp(t, tMisha - 0.1, 0.35)} name="МИША" sub="8 лет · младший брат" color="#D9534F" y={300} side={-1} />}
+              {who === "artur" && <NameCard k={ramp(t, tArtur - 0.4, 0.35)} name="АРТУР" sub="сосед с 29-го" color="#5B6B4A" y={300} />}
+            </Chars>
+          </div>)}
         </>)}
-        {s === "r4" && (<><Plate src="zom1/facade.jpg" k={k} from={{ s: 1.0, x: 0, y: 0 }} to={{ s: 1.25, x: 0, y: 120 }} /><Embers frame={frame} n={50} /></>)}
-        {s === "fort" && (<><Plate src="zom1/fort.jpg" k={k} from={{ s: 1.1, x: 0, y: 60 }} to={{ s: 1.2, x: 0, y: 0 }} /><Embers frame={frame} n={50} /><FogDrift frame={frame} opacity={0.12} color="255,140,80" /></>)}
+        {s === "band" && <div style={{ position: "absolute", inset: 0, transform: `scale(${1.0 + 0.15 * sm(k)})` }}><ArmClose frame={frame} unwrap={0} bite={0} /></div>}
+        {s === "r1" && <div style={{ position: "absolute", inset: 0, transform: `scale(${1.02 + 0.06 * k})` }}><Stairwell frame={frame} wardrobes={sm(ramp(t, tTwo - 0.6, t300 - tTwo + 0.6))} shake={t >= t300 && t < t300 + 0.4 ? 1 : 0} /></div>}
+        {s === "r2" && <div style={{ position: "absolute", inset: 0, transform: `scale(${1.02 + 0.08 * k})` }}><Bathroom frame={frame} level={0.08 + 0.9 * sm(ramp(t, tFill - 0.3, tR3 - tFill))} /></div>}
+        {s === "r3" && <div style={{ position: "absolute", inset: 0, transform: `scale(${1 + 0.35 * sm(k)})` }}><Well frame={frame} rings={ramp(t, tR3 + 1.5, 0.5)} floors={Math.round(10 * ramp(t, tTen - 1.5, 1.5))} /></div>}
+        {s === "r4" && t < tBelow - 0.1 && <Room id="rd" frame={frame} dark={0.35} dead eyes={0} />}
+        {s === "r4" && t >= tBelow - 0.1 && (<div style={{ position: "absolute", inset: 0, transform: `scale(${1.05 + 0.2 * sm(ramp(t, tBelow, 3))}) translateY(${-160 * sm(ramp(t, tBelow, 3))}px)`, transformOrigin: "50% 90%" }}>
+          <TowerOutside frame={frame} fire crowd={1} /><Embers frame={frame} n={30} />
+        </div>)}
+        {s === "fort" && (<div style={{ position: "absolute", inset: 0, transform: `scale(${1.15 - 0.1 * k}) translateY(${200 - 200 * k}px)` }}><TowerOutside frame={frame} fire crowd={0} /></div>)}
         {s === "problem" && <div style={{ position: "absolute", inset: 0, background: "#000" }} />}
-        {s === "bite" && (<>
-          <Plate src="zom1/arm0.jpg" k={k} from={{ s: 1.05, x: 0, y: 0 }} to={{ s: 1.3, x: 0, y: 0 }} />
-          <Plate src="zom1/arm1.jpg" k={k} from={{ s: 1.05, x: 0, y: 0 }} to={{ s: 1.3, x: 0, y: 0 }} opacity={sm(ramp(t, tTeeth - 1.0, 1.0))} />
+        {s === "bite" && <div style={{ position: "absolute", inset: 0, transform: `scale(${1.0 + 0.25 * sm(ramp(t, tTeeth - 0.5, 2))})` }}><ArmClose frame={frame} unwrap={sm(ramp(t, tUnwrap, tTeeth - tUnwrap))} bite={ramp(t, tTeeth - 0.6, 0.6)} light={0.5} /></div>}
+        {s === "fever" && (<>
+          <Room id="rf" frame={frame} dark={0.6} />
+          <Chars><AnimeChar id="fv" x={540} y={880 + bob} s={2.3} look={A_ARTUR} expr="pain" sweat blush light={-1} rim="#FF6A3A" blink={blinkAt(frame, 2)} /></Chars>
+          <div style={{ position: "absolute", inset: 0, background: "#FF2A10", opacity: 0.12, mixBlendMode: "multiply" }} />
         </>)}
-        {s === "fever" && <Plate src="zom1/thermo.jpg" k={k} from={{ s: 1.0, x: 0, y: 0 }} to={{ s: 1.2, x: 0, y: 0 }} />}
         {(s === "stare" || s === "choice") && (
-          <div style={{ position: "absolute", inset: 0, transform: s === "stare" ? `scale(${1.05 + 0.15 * sm(k)})` : "scale(1.2)", transformOrigin: "62% 70%" }}>
-            <Plate src="zom1/apartment.jpg" k={0} />
-            <Silhouettes frame={frame} mode="stare" />
+          <div style={{ position: "absolute", inset: 0, transform: s === "stare" ? `scale(${1.0 + 0.12 * sm(k)})` : "scale(1.12)", transformOrigin: "40% 45%" }}>
+            <Room id="rs" frame={frame} dark={0.55} />
+            <Chars>
+              <g transform="translate(760, 1560) rotate(-90)"><AnimeChar id="sm" x={0} y={0} s={1.0} look={A_MISHA} expr="sleep" light={1} body={false} /></g>
+              <AnimeChar id="sa" x={380} y={820} s={2.0} look={A_ARTUR} expr="blank" light={-1} rim="#7A8ACF" lookX={0.8} lookY={0.8} tilt={10} />
+              <defs><linearGradient id="eyeShade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#05030A" stopOpacity={0.9} /><stop offset="0.75" stopColor="#05030A" stopOpacity={0.75} /><stop offset="1" stopColor="#05030A" stopOpacity={0} /></linearGradient></defs>
+              <rect x={150} y={380} width={480} height={520} fill="url(#eyeShade)" />
+              {[-1, 1].map((sd) => <ellipse key={sd} cx={380 + sd * 82 + 22} cy={846} rx={10} ry={5} fill="#F2FFF0" opacity={0.7 + 0.3 * Math.sin(frame / 7)} transform="rotate(10 380 940)" />)}
+            </Chars>
           </div>
         )}
-        {s === "choice" && <div style={{ position: "absolute", inset: 0, background: "rgba(3,4,8,0.6)" }} />}
+        {s === "choice" && <div style={{ position: "absolute", inset: 0, background: "rgba(3,4,8,0.55)" }} />}
         <Vignette />
         <div style={{ position: "absolute", inset: 0, background: "#000", opacity: dip }} />
       </AbsoluteFill>
