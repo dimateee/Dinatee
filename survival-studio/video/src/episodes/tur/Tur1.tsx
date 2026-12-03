@@ -55,24 +55,24 @@ const chanceAt = (t: number): number => {
 };
 
 const PALE = { ...T_SHTURMAN, skin: "#DCE6EE", skinShade: "#B4C2D0" };
-const blink = (f: number, seed = 0) => ((f + seed * 41) % 83 < 4 ? 1 : 0);
-const Lay: React.FC<{ children: React.ReactNode; style?: React.CSSProperties }> = ({ children, style }) => (
+export const blink = (f: number, seed = 0) => ((f + seed * 41) % 83 < 4 ? 1 : 0);
+export const Lay: React.FC<{ children: React.ReactNode; style?: React.CSSProperties }> = ({ children, style }) => (
   <svg viewBox="0 0 1080 1920" width={1080} height={1920} style={{ position: "absolute", inset: 0, ...style }}>{children}</svg>
 );
-const Cam: React.FC<{ s?: number; x?: number; y?: number; ox?: string; children: React.ReactNode }> = ({ s = 1, x = 0, y = 0, ox = "50% 50%", children }) => (
+export const Cam: React.FC<{ s?: number; x?: number; y?: number; ox?: string; children: React.ReactNode }> = ({ s = 1, x = 0, y = 0, ox = "50% 50%", children }) => (
   <div style={{ position: "absolute", inset: 0, transform: `translate(${x}px, ${y}px) scale(${s})`, transformOrigin: ox }}>{children}</div>
 );
-const Title: React.FC<{ k: number; top?: number; size?: number; color?: string; rot?: number; children: React.ReactNode }> = ({ k, top = 300, size = 80, color = "#FFFFFF", rot = -3, children }) => k > 0 ? (
+export const Title: React.FC<{ k: number; top?: number; size?: number; color?: string; rot?: number; children: React.ReactNode }> = ({ k, top = 300, size = 80, color = "#FFFFFF", rot = -3, children }) => k > 0 ? (
   <div style={{ position: "absolute", left: 40, right: 150, top, textAlign: "center", transform: `scale(${0.6 + 0.4 * Math.min(1, k * 1.5)}) rotate(${rot}deg)`, opacity: Math.min(1, k * 2),
     fontFamily: "Inter Display", fontWeight: 900, fontSize: size, lineHeight: 1.0, color, WebkitTextStroke: "3px #1E1418", textShadow: "0 7px 0 #1E1418" }}>{children}</div>
 ) : null;
-const Bubble: React.FC<{ k: number; x: number; y: number; w?: number; tail?: "l" | "r"; children: React.ReactNode }> = ({ k, x, y, w = 620, tail = "l", children }) => k > 0 ? (
+export const Bubble: React.FC<{ k: number; x: number; y: number; w?: number; tail?: "l" | "r"; children: React.ReactNode }> = ({ k, x, y, w = 620, tail = "l", children }) => k > 0 ? (
   <div style={{ position: "absolute", left: x, top: y, width: w, transform: `scale(${0.5 + 0.5 * Math.min(1, k * 1.6)})`, transformOrigin: tail === "l" ? "10% 100%" : "90% 100%", opacity: Math.min(1, k * 2) }}>
     <div style={{ background: "#FFFFFF", border: "6px solid #1E1418", borderRadius: 40, padding: "22px 30px", fontFamily: "Inter Display", fontWeight: 900, fontSize: 52, lineHeight: 1.05, color: "#1E1418", textAlign: "center" }}>{children}</div>
     <svg width={80} height={60} style={{ position: "absolute", [tail === "l" ? "left" : "right"]: 70, bottom: -52 } as React.CSSProperties}><path d={tail === "l" ? "M 0 0 L 60 0 L 10 56 Z" : "M 20 0 L 80 0 L 70 56 Z"} fill="#FFFFFF" stroke="#1E1418" strokeWidth={6} /><rect x={6} y={0} width={66} height={8} fill="#FFFFFF" /></svg>
   </div>
 ) : null;
-const Intro: React.FC<{ k: number; name: string; sub: string; color: string }> = ({ k, name, sub, color }) => {
+export const Intro: React.FC<{ k: number; name: string; sub: string; color: string }> = ({ k, name, sub, color }) => {
   const q = 1 - Math.pow(1 - Math.min(1, Math.max(0, k)), 3);
   return (
     <div style={{ position: "absolute", left: 40, top: 270, transform: `translateX(${(1 - q) * -700}px) rotate(-4deg)` }}>

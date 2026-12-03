@@ -14,7 +14,7 @@ export type ToonExpr = "neutral" | "smile" | "grin" | "smug" | "panic" | "shock"
 export type Arm = { sh: number; el: number };
 export type Leg = { hip: number; knee: number; lift?: number };
 export type ToonPose = { lean?: number; head?: number; armL: Arm; armR: Arm; legL: Leg; legR: Leg; bob?: number };
-export type Prop = "none" | "map" | "compass" | "cup" | "rope" | "finger";
+export type Prop = "none" | "map" | "compass" | "cup" | "rope" | "finger" | "doshik" | "kvass" | "carabiner";
 
 export const STAND: ToonPose = { armL: { sh: 8, el: 6 }, armR: { sh: 8, el: 6 }, legL: { hip: 4, knee: 0 }, legR: { hip: 4, knee: 0 } };
 export const runPose = (frame: number, speed = 1, lean = 6): ToonPose => {
@@ -47,6 +47,8 @@ export const T_SBORNIK: ToonLook = { skin: "#F7D2BC", skinShade: "#E2A88E", hair
   outfit: "moscow", pants: "#2A2A33", shoes: "#F2F2F2" };
 export const T_RED: ToonLook = { skin: "#F5D6C6", skinShade: "#DFA894", hair: "#9E2A2E", hairShade: "#5E1418", hairStyle: "curly", eyes: "#4A7FB0",
   outfit: "jersey", pants: "#1E1E26", shoes: "#E8503A", num: "1" };
+export const T_JUDGE: ToonLook = { skin: "#E8BFA0", skinShade: "#C99478", hair: "#9A9AA2", hairShade: "#6A6A72", hairStyle: "buzz", eyes: "#4A3A2A",
+  outfit: "coach", pants: "#1A1A20", shoes: "#3A3A44", stubble: true, glasses: true };
 export const T_GIRL: ToonLook = { skin: "#F8D6C4", skinShade: "#E2A890", hair: "#D9873A", hairShade: "#A85A1E", hairStyle: "long", eyes: "#5A7A4A",
   outfit: "blue", pants: "#D42A2A", shoes: "#F0F0F0", cap: true };
 
@@ -72,6 +74,25 @@ const Hand: React.FC<{ skin: string; prop: Prop; frame: number; up?: number }> =
     {prop === "compass" && (<g transform="translate(0, 22)">
       <circle r={24} fill="#E8EEF2" stroke={LN} strokeWidth={4} /><circle r={18} fill="#FFFFFF" stroke="#8A9AA8" strokeWidth={2} />
       <g transform={`rotate(${Math.sin(frame / 6) * 40})`}><path d="M 0 -15 L 5 0 L 0 15 L -5 0 Z" fill="#D42A2A" /><path d="M 0 0 L 5 0 L 0 15 L -5 0 Z" fill="#2A3A55" /></g>
+    </g>)}
+    {prop === "doshik" && (<g transform="translate(0, -6)">
+      <path d="M -34 -46 L 34 -46 L 26 22 L -26 22 Z" fill="#F4F4F4" stroke={LN} strokeWidth={4} strokeLinejoin="round" />
+      <path d="M -32 -28 L 32 -28 L 29 0 L -29 0 Z" fill="#D42A2A" />
+      <text x={0} y={-7} textAnchor="middle" fontFamily="Inter Display" fontWeight={900} fontSize={15} fill="#FFE14A">ДОШИК</text>
+      <ellipse cx={0} cy={-46} rx={36} ry={9} fill="#F2C437" stroke={LN} strokeWidth={4} />
+      <path d="M -18 -46 q 6 -6 12 0 t 12 0" stroke="#C8962A" strokeWidth={3} fill="none" />
+    </g>)}
+    {prop === "kvass" && (<g transform="translate(0, -10)">
+      <path d="M -24 -100 L 24 -100 Q 30 -80 30 -60 L 30 30 Q 30 40 20 40 L -20 40 Q -30 40 -30 30 L -30 -60 Q -30 -80 -24 -100 Z" fill="#7A3A12" stroke={LN} strokeWidth={4} strokeLinejoin="round" />
+      <rect x={-14} y={-126} width={28} height={28} rx={4} fill="#E8B83A" stroke={LN} strokeWidth={4} />
+      <rect x={-30} y={-46} width={60} height={42} fill="#F2C437" stroke={LN} strokeWidth={3} />
+      <text x={0} y={-17} textAnchor="middle" fontFamily="Inter Display" fontWeight={900} fontSize={17} fill="#7A1E12">КВАС</text>
+      <path d="M -20 -86 L -20 20" stroke="#C87A4A" strokeWidth={6} opacity={0.6} strokeLinecap="round" />
+    </g>)}
+    {prop === "carabiner" && (<g transform="translate(0, 30)">
+      <path d="M -16 -34 Q -30 -34 -30 -14 L -30 18 Q -30 38 -8 38 L 10 38 Q 30 38 30 14 L 30 -18 Q 30 -34 14 -34 Z" fill="none" stroke={LN} strokeWidth={14} />
+      <path d="M -16 -34 Q -30 -34 -30 -14 L -30 18 Q -30 38 -8 38 L 10 38 Q 30 38 30 14 L 30 -18 Q 30 -34 14 -34 Z" fill="none" stroke="#F2A43A" strokeWidth={8} />
+      <rect x={-6} y={-40} width={12} height={20} fill="#C8C8D0" stroke={LN} strokeWidth={3} />
     </g>)}
     {prop === "cup" && (<g transform="translate(0, -10) scale(1.7)">
       <path d="M -36 -70 L 36 -70 Q 34 -20 0 -10 Q -34 -20 -36 -70 Z" fill="#F2C437" stroke={LN} strokeWidth={4} />

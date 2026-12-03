@@ -34,6 +34,7 @@ import { Zom1Cover } from "./episodes/zom/ZomCover";
 import { AnimeTest } from "./episodes/zom/AnimeTest";
 import { TurTest } from "./episodes/tur/TurTest";
 import { Tur1, TUR1_FRAMES } from "./episodes/tur/Tur1";
+import { Tur2, TUR2_FRAMES } from "./episodes/tur/Tur2";
 import { DbCast } from "./episodes/db/DbCast";
 import { Cam1, CAM1_FRAMES } from "./episodes/cam/Cam1";
 import { EP1 } from "./series66/ep1";
@@ -75,6 +76,7 @@ export const RemotionRoot: React.FC = () => {
       <Composition id="Cam1" component={Cam1} defaultProps={{ withAudio: false }} durationInFrames={CAM1_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="DbCast" component={DbCast} durationInFrames={60} fps={30} width={1080} height={1920} />
       <Composition id="Tur1" component={Tur1} defaultProps={{ withAudio: false }} durationInFrames={TUR1_FRAMES} fps={30} width={1080} height={1920} />
+      <Composition id="Tur2" component={Tur2} defaultProps={{ withAudio: false }} durationInFrames={TUR2_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="TurTest" component={TurTest} defaultProps={{ v: 0 }} durationInFrames={60} fps={30} width={1080} height={1920} />
       <Composition id="AnimeTest" component={AnimeTest} defaultProps={{ v: 0 }} durationInFrames={60} fps={30} width={1080} height={1920} />
       <Composition id="Zom1Cover" component={Zom1Cover} durationInFrames={1} fps={30} width={1080} height={1920} />

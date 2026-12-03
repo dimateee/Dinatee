@@ -6,7 +6,7 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SR = 48000
-ap = argparse.ArgumentParser(); ap.add_argument("ep"); ap.add_argument("--music"); ap.add_argument("--music-db", type=float, default=-15.0); ap.add_argument("--no-music", action="store_true")
+ap = argparse.ArgumentParser(); ap.add_argument("ep"); ap.add_argument("--music"); ap.add_argument("--music-db", type=float, default=-15.0); ap.add_argument("--no-music", action="store_true"); ap.add_argument("--no-bleep", action="store_true")
 A = ap.parse_args()
 d = os.path.join(ROOT, "episodes", A.ep)
 words = json.load(open(os.path.join(d, "words.json")))["words"]
@@ -127,6 +127,12 @@ EV = {
               (ts("бзз"), "boing"), (ts("пусто"), "sad"), (ts("храпит"), "snore"), (ts("танец-восьмерку"), "chime"), (ts("туда"), "whoosh"),
               (ts("собирают"), "zip"), (ts("застрял"), "boing"), (ts("тянет"), "strain"), (ts("чпок"), "pop"), (ts("лужу"), "splash"),
               (ts("золотую"), "ding"), (ts("лайк"), "pop")],
+    "tur-2": lambda: [(ts("карабин"), "pop"), (ts("кубок"), "fanfare"), (ts("ноль"), "boing"), (ts("егор"), "boing"), (ts("проигрывает"), "sad"),
+              (ts("ильха"), "zip"), (ts("кваса"), "pop"), (ts("розовый", 2), "boing"), (ts("сборной", 2), "ding"), (ts("рыжий"), "chime"),
+              (ts("старт"), "ding"), (ts("вылетает"), "zip"), (ts("кустах"), "whoosh"), (ts("иначе"), "sad"), (ts("река"), "splash"),
+              (ts("прыгает"), "whoosh"), (ts("воду"), "splash"), (ts("ныряет"), "splash"), (ts("капюшон"), "pop"), (ts("минус"), "sad"),
+              (ts("выходит"), "whoosh"), (ts("понятно"), "boing"), (ts("сдох"), "sad"), (ts("несет"), "strain"), (ts("итог"), "ding"),
+              (ts("мокрый"), "splash"), (ts("команда"), "fanfare"), (ts("пиши"), "pop")],
     "tur-1": lambda: [(ts("лес"), "whoosh"), (ts("кубок"), "fanfare"), (ts("ровно"), "boing"), (ts("урагана"), "whoosh"), (ts("рыжий"), "boing"),
               (ts("малой"), "boing"), (ts("старт"), "ding"), (ts("вылетает"), "zip"), (ts("хлопает"), "pop"), (ts("нет"), "gasp"),
               (ts("тучами"), "sad"), (ts("болоту"), "splash"), (ts("болоту", 2), "splash"), (ts("болото"), "splash"), (ts("голову"), "boing"),
@@ -138,7 +144,19 @@ for t0, kind in EV:
     s_ = sfx(kind); i0 = int(t0 * SR); n = min(len(s_), L - i0)
     if n > 0: fx[i0:i0 + n] += s_[:n]
 
-mix = np.pad(voice, (0, L - len(voice))) + music + fx * 0.8
+vo = np.pad(voice, (0, L - len(voice)))
+# мат: голос глушим с 0,07 с после начала слова, сверху — сигнал 1 кГц
+MAT = ("бляд", "нахуй", "ебанут", "охуен", "пиздец")
+if not A.no_bleep:
+    for wd in words:
+        if any(r in n_(wd["word"]) for r in MAT):
+            a = int((wd["start"] + 0.07) * SR); b = int((wd["end"] + 0.02) * SR); n = b - a
+            if n <= 0: continue
+            ramp_ = np.ones(n); r = min(n // 4, int(0.008 * SR)); ramp_[:r] = np.linspace(0, 1, r); ramp_[-r:] = np.linspace(1, 0, r)
+            vo[a:b] *= 1 - ramp_ * 0.97
+            env_ = np.ones(n); env_[:r] = np.linspace(0, 1, r); env_[-r:] = np.linspace(1, 0, r)
+            fx[a:b] += np.sin(2 * np.pi * 1000 * np.arange(n) / SR) * env_ * 0.18 / 0.8
+mix = vo + music + fx * 0.8
 mix = mix / (np.max(np.abs(mix)) + 1e-9) * 0.9
 tmp = os.path.join(d, "voice", "mixparts_fun.raw")
 mix.astype(np.float32).tofile(tmp)

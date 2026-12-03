@@ -137,3 +137,77 @@ export const Podium: React.FC<{ frame: number; confetti?: number }> = ({ frame, 
     })}
   </SVG>
 );
+
+/* Река (вид поперёк): дальний берег с баннером, течение, перила, ближний берег */
+export const River: React.FC<{ frame: number; rails?: number; banner?: boolean }> = ({ frame, rails = 0, banner = true }) => (
+  <SVG>
+    <SkyDay id="rv" frame={frame} cloudy={0.2} />
+    {Array.from({ length: 12 }, (_, i) => <Tree key={i} x={-40 + i * 100} y={820} s={0.6} kind={i % 3 === 0 ? "pine" : i % 3 === 1 ? "birch" : "oak"} frame={frame} seed={i + 3} />)}
+    <rect x={-100} y={800} width={1280} height={140} fill="#5A9A3A" />
+    {banner && (<g>
+      <path d="M 700 900 L 700 700 M 1000 900 L 1000 700" stroke="#8A8A94" strokeWidth={8} />
+      <rect x={690} y={680} width={320} height={70} fill="#2A2238" stroke={LN} strokeWidth={4} />
+      <text x={850} y={727} textAnchor="middle" fontFamily="Inter Display" fontWeight={900} fontSize={30} fill="#FFE14A">ЭТАП 2 · ПЕРЕПРАВА</text>
+    </g>)}
+    <defs><linearGradient id="rv-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4AA8D8" /><stop offset="1" stopColor="#1E5A9A" /></linearGradient></defs>
+    <path d="M -100 920 Q 540 900 1180 930 L 1180 1470 Q 540 1440 -100 1480 Z" fill="url(#rv-w)" stroke={LN} strokeWidth={6} />
+    {Array.from({ length: 18 }, (_, i) => {
+      const row = i % 6, y = 960 + row * 85, x = ((i * 190 + frame * (3 + row * 0.8)) % 1400) - 160;
+      return <path key={i} d={`M ${x} ${y} q 30 -14 60 0 t 60 0`} stroke="#BFE6FF" strokeWidth={5} fill="none" opacity={0.75} strokeLinecap="round" />;
+    })}
+    {[[180, 1120, 60], [860, 1240, 48], [520, 1360, 40]].map(([cx, cy, r], i) => <g key={i}>
+      <ellipse cx={cx} cy={cy} rx={r} ry={r * 0.5} fill="#7A7A84" stroke={LN} strokeWidth={5} />
+      <path d={`M ${cx - r - 20} ${cy + 6} q 20 -16 40 0 M ${cx + r - 20} ${cy + 6} q 20 -16 40 0`} stroke="#FFFFFF" strokeWidth={5} fill="none" opacity={0.8} />
+    </g>)}
+    {/* перила: столбы + верёвка */}
+    <path d="M 140 1530 L 140 1260 M 920 900 L 920 760" stroke="#8A5A32" strokeWidth={18} strokeLinecap="round" />
+    {rails > 0 && <path d={`M 140 1280 Q ${140 + 780 * rails * 0.5} ${1280 - 360 * rails * 0.5 + 60} ${140 + 780 * rails} ${1280 - 500 * rails}`} stroke="#E8762A" strokeWidth={10} fill="none" />}
+    <path d="M -100 1450 Q 540 1420 1180 1460 L 1180 2000 L -100 2000 Z" fill="#C8A46A" stroke={LN} strokeWidth={6} />
+    <rect x={-100} y={1600} width={1280} height={400} fill="#5A9A3A" />
+    <path d="M -100 1600 Q 300 1580 600 1610 T 1180 1600" stroke={LN} strokeWidth={5} fill="none" />
+    {Array.from({ length: 14 }, (_, i) => <ellipse key={i} cx={random(`rp${i}`) * 1080} cy={1480 + random(`rq${i}`) * 110} rx={10 + random(`rr${i}`) * 12} ry={6} fill="#9A8060" />)}
+    {Array.from({ length: 12 }, (_, i) => <path key={`g${i}`} d={`M ${random(`rgx${i}`) * 1080} ${1640 + random(`rgy${i}`) * 260} l -8 -26 m 8 26 l 2 -30 m -2 30 l 10 -24`} stroke="#2A5A1E" strokeWidth={4} />)}
+  </SVG>
+);
+/* Вода поверх погружённого героя */
+export const WaterOver: React.FC<{ y: number; frame: number; x0?: number; x1?: number }> = ({ y, frame, x0 = -100, x1 = 1180 }) => {
+  const pts = Array.from({ length: 25 }, (_, i) => { const x = x0 + (x1 - x0) * i / 24; return `${x} ${y + Math.sin(i * 1.3 + frame / 4) * 8}`; }).join(" L ");
+  return (<g>
+    <defs><linearGradient id="wo-g" gradientUnits="userSpaceOnUse" x1="0" y1="920" x2="0" y2="1470"><stop offset="0" stopColor="#4AA8D8" /><stop offset="1" stopColor="#1E5A9A" /></linearGradient></defs>
+    <path d={`M ${pts} L ${x1} 1462 L ${x0} 1462 Z`} fill="url(#wo-g)" />
+    <path d={`M ${pts}`} stroke="#BFE6FF" strokeWidth={6} fill="none" strokeLinecap="round" />
+  </g>);
+};
+/* Брызги */
+export const Splash: React.FC<{ x: number; y: number; k: number }> = ({ x, y, k }) => k <= 0 || k >= 1 ? null : (
+  <g transform={`translate(${x}, ${y})`} opacity={1 - k}>
+    {Array.from({ length: 12 }, (_, i) => { const a = -Math.PI * (0.1 + 0.8 * i / 11), r = 60 + 260 * k; return <circle key={i} cx={Math.cos(a) * r} cy={Math.sin(a) * r * 1.2 + 300 * k * k} r={18 - 10 * k} fill="#BFE6FF" stroke={LN} strokeWidth={3} />; })}
+    <ellipse cx={0} cy={0} rx={120 + 180 * k} ry={30 + 30 * k} fill="none" stroke="#FFFFFF" strokeWidth={8} />
+  </g>
+);
+/* Подъём: склон по диагонали, финишный флаг наверху */
+export const Hill: React.FC<{ frame: number; dusk?: number }> = ({ frame, dusk = 0 }) => (
+  <SVG>
+    <SkyDay id="hl" frame={frame} cloudy={0.2} />
+    {dusk > 0 && <rect x={-100} y={-100} width={1280} height={1300} fill="#FF8A3A" opacity={0.35 * dusk} />}
+    <path d="M -100 900 Q 200 700 500 820 T 1180 760 L 1180 1200 L -100 1200 Z" fill="#7AAA6A" stroke={LN} strokeWidth={5} />
+    <path d="M -100 2000 L -100 1500 L 1180 700 L 1180 2000 Z" fill="#4E8E36" stroke={LN} strokeWidth={6} />
+    <path d="M -100 1800 L 1180 980 L 1180 1080 L -100 1980 Z" fill="#C8A46A" stroke={LN} strokeWidth={5} />
+    {Array.from({ length: 12 }, (_, i) => <ellipse key={i} cx={i * 100} cy={1890 - i * 72} rx={14} ry={5} fill="#A88450" />)}
+    {Array.from({ length: 7 }, (_, i) => <Tree key={i} x={60 + i * 150} y={1520 - i * 100} s={0.75} kind="pine" frame={frame} seed={i + 30} />)}
+    <g transform="translate(960, 970)"><path d="M 0 0 L 0 -260" stroke="#8A8A94" strokeWidth={10} />
+      <path d={`M 0 -260 L ${120 + Math.sin(frame / 6) * 8} -230 L 0 -190 Z`} fill="#D42A2A" stroke={LN} strokeWidth={5} />
+      <text x={0} y={30} textAnchor="middle" fontFamily="Inter Display" fontWeight={900} fontSize={34} fill="#FFFFFF" stroke={LN} strokeWidth={2}>ФИНИШ</text></g>
+  </SVG>
+);
+/* Куст (трясётся, когда в нём кто-то есть) */
+export const Bush: React.FC<{ x: number; y: number; s: number; shake?: number; frame: number }> = ({ x, y, s, shake = 0, frame }) => {
+  const dx = Math.sin(frame * 1.7) * 10 * shake;
+  const blobs: [number, number, number][] = [[-140, -60, 90], [-50, -130, 110], [70, -120, 100], [150, -50, 90], [0, -40, 120]];
+  return (<g transform={`translate(${x + dx}, ${y}) scale(${s}) rotate(${dx * 0.3})`}>
+    {blobs.map(([bx, by, r], i) => <circle key={i} cx={bx} cy={by} r={r + 6} fill={LN} />)}
+    {blobs.map(([bx, by, r], i) => <circle key={`b${i}`} cx={bx} cy={by} r={r} fill="#3E8A3A" />)}
+    {blobs.map(([bx, by, r], i) => <circle key={`h${i}`} cx={bx - r * 0.25} cy={by - r * 0.3} r={r * 0.5} fill="#5AAA4A" />)}
+    {shake > 0 && Array.from({ length: 6 }, (_, i) => { const p = ((frame / 14 + i / 6) % 1); return <ellipse key={`l${i}`} cx={-160 + i * 64 + p * 40} cy={-200 - p * 160} rx={12} ry={6} fill="#6AC84A" stroke={LN} strokeWidth={2} transform={`rotate(${p * 300} ${-160 + i * 64} ${-200 - p * 160})`} opacity={1 - p} />; })}
+  </g>);
+};
