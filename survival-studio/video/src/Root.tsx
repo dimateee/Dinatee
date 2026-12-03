@@ -29,6 +29,7 @@ import { Db1, DB1_FRAMES } from "./episodes/db/Db1";
 import { Db2, DB2_FRAMES } from "./episodes/db/Db2";
 import { Db2Cover } from "./episodes/db/DbCover";
 import { Bee1, BEE1_FRAMES } from "./episodes/bee/Bee1";
+import { Zom1, ZOM1_FRAMES } from "./episodes/zom/Zom1";
 import { DbCast } from "./episodes/db/DbCast";
 import { Cam1, CAM1_FRAMES } from "./episodes/cam/Cam1";
 import { EP1 } from "./series66/ep1";
@@ -69,6 +70,7 @@ export const RemotionRoot: React.FC = () => {
       <Composition id="TretiyThumb" component={TretiyCover} defaultProps={{ variant: "thumb" as const }} durationInFrames={1} fps={30} width={1280} height={720} />
       <Composition id="Cam1" component={Cam1} defaultProps={{ withAudio: false }} durationInFrames={CAM1_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="DbCast" component={DbCast} durationInFrames={60} fps={30} width={1080} height={1920} />
+      <Composition id="Zom1" component={Zom1} defaultProps={{ withAudio: false }} durationInFrames={ZOM1_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="Bee1" component={Bee1} defaultProps={{ withAudio: false }} durationInFrames={BEE1_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="Db2Cover" component={Db2Cover} durationInFrames={1} fps={30} width={1080} height={1920} />
       <Composition id="Db2CoverTT" component={Db2Cover} defaultProps={{ tiktok: true }} durationInFrames={1} fps={30} width={1080} height={1920} />

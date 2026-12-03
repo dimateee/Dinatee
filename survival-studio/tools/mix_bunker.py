@@ -32,6 +32,7 @@ CFG = {
     "svet-2": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
     "svet-4": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
     "svet-3": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
+    "zom-1": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
     "db-2": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
     "db-1": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
     "cam-1": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
@@ -62,7 +63,7 @@ if EP == "podval-3":
     t30 = _t3("тридцать"); CFG.update(end=_w[-1]["end"], beat=(0, 0), tick=(t30, _t3("пленка") + 0.6), radio=(0, 0),
         mood=[(0.0, "calm"), (t30, "run"), (_t3("правило", 3), "shelter"), (_t3("стука"), "dread"), (_t3("белая"), "shelter"), (_t3("идем"), "end")],
         sfx=[(_t3("открыта"), "creak"), (_t3("скотч"), "tape"), (_t3("стука") - 0.5, "knock")])
-if EP.startswith("svet-") or EP.startswith("cam-") or EP.startswith("db-"):
+if EP.startswith("svet-") or EP.startswith("cam-") or EP.startswith("db-") or EP.startswith("zom-"):
     _w = json.load(open(os.path.join(ROOT, "episodes", EP, "words.json")))["words"]
     _n = lambda s: s.lower().replace("ё", "е").strip(".,:;!?—«»\" ")
     def _ts(word, k=1):
@@ -72,6 +73,13 @@ if EP.startswith("svet-") or EP.startswith("cam-") or EP.startswith("db-"):
                 c += 1
                 if c == k: return x["start"]
         raise KeyError(word)
+if EP == "zom-1":
+    end = _w[-1]["end"]
+    CFG.update(end=end, beat=(_ts("была"), end), tick=(0, 0), radio=(0, 0),
+        mood=[(0.0, "dread"), (_ts("правило"), "shelter"), (_ts("четвертое"), "dread"), (_ts("была") - 0.2, "silence"), (_ts("ночью", 2), "dread"), (_ts("что"), "end")],
+        sfx=[(0.0, "boom"), (0.2, "growl"), (_ts("вырубят"), "click"), (_ts("застрянешь"), "rumble"), (_ts("крик"), "growl"),
+             (_ts("два"), "scrape:2.2"), (_ts("набираем"), "stream:4"), (_ts("телевизор"), "static"), (_ts("внутри"), "growl"),
+             (_ts("разматывает"), "scrape:1.0"), (_ts("смотрит"), "whisper")])
 if EP == "db-2":
     end = _w[-1]["end"]
     land, step = _ts("удар"), _ts("наступает")
@@ -233,6 +241,11 @@ def sfx(kind):
         n = int(1.1 * SR); x = np.arange(n) / SR
         gate = (((x % 0.36) < 0.24)).astype(float)
         return np.sin(2 * np.pi * 150 * x) * lp(gate, 60) * 0.5
+    if kind == "growl":  # хрип зомби
+        n = int(1.6 * SR); x = np.arange(n) / SR; w = rng.standard_normal(n)
+        f0 = 85 + 20 * np.sin(2 * np.pi * 3 * x)
+        buzz = np.sign(np.sin(2 * np.pi * np.cumsum(f0) / SR)) * 0.3
+        return (lp(buzz + w * 0.4, 900) - lp(buzz + w * 0.4, 150)) * np.sin(np.pi * np.clip(x / 1.5, 0, 1)) * 0.9
     if kind.startswith("drip:"):  # капли: длительность, интервал в начале, интервал в конце
         _, dur, i0, i1 = kind.split(":"); dur, i0, i1 = float(dur), float(i0), float(i1)
         n = int((dur + 0.5) * SR); out = np.zeros(n); tt = 0.0

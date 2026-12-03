@@ -15,7 +15,7 @@ export type FigureLook = {
   top: string; topShade: string; topStyle: "jacket" | "raincoat" | "coat";
   inner?: string; scarf?: string;
   pants: string; pantsShade: string; shoes: string;
-  bandage?: boolean; plush?: boolean;
+  bandage?: boolean; plush?: boolean; handBandage?: boolean; zombie?: boolean; cap?: string;
 };
 
 export const F_ME: FigureLook = {
@@ -25,6 +25,18 @@ export const F_ME: FigureLook = {
 export const F_ANYA: FigureLook = {
   id: "anya", kid: true, skin: "#E8BCA0", skinShade: "#B88468", blush: "#E08A80", hair: "#5A3A26", hairHi: "#8A6040", hairStyle: "braid", iris: "#4A6A8A", lashes: true,
   top: "#C9A23A", topShade: "#9A7A26", topStyle: "raincoat", pants: "#4A3A5A", pantsShade: "#3A2C48", shoes: "#3A2A2E", plush: true,
+};
+export const F_MISHA: FigureLook = {
+  id: "misha", kid: true, skin: "#E2B294", skinShade: "#B07E62", hair: "#3A2A1E", hairHi: "#6A4A32", hairStyle: "messy", iris: "#4A6A3A",
+  top: "#2E5E8E", topShade: "#20456A", topStyle: "jacket", inner: "#C9D2E0", pants: "#3A3F48", pantsShade: "#2A2E35", shoes: "#C9C2B0",
+};
+export const F_ARTUR: FigureLook = {
+  id: "artur", skin: "#D0A084", skinShade: "#9A6A52", hair: "#2A2420", hairHi: "#5A4A40", hairStyle: "receding", iris: "#5A4A3A", stubble: true,
+  top: "#4A4E58", topShade: "#33363E", topStyle: "coat", pants: "#2A2C34", pantsShade: "#1E2026", shoes: "#1A1612", handBandage: true,
+};
+export const F_ZOMBIE: FigureLook = {
+  id: "zombie", skin: "#8E9A86", skinShade: "#5E6A58", hair: "#2A2622", hairHi: "#4A443C", hairStyle: "messy", iris: "#D8DCC8", zombie: true,
+  top: "#5A4A3E", topShade: "#3A2E26", topStyle: "jacket", inner: "#7A2A22", pants: "#2E3038", pantsShade: "#22242A", shoes: "#2A221C",
 };
 export const F_STRANGER: FigureLook = {
   id: "stranger", skin: "#C99A80", skinShade: "#946650", hair: "#4A443E", hairHi: "#7A726A", hairStyle: "receding", iris: "#6A5A4A", stubble: true,
@@ -57,6 +69,8 @@ const Hand: React.FC<{ L: FigureLook; far?: boolean; hold?: HeroPose["holdL"]; g
   return (
     <g transform={`scale(${s})`}>
       <path d="M -6 -2 Q -8 8 -5 16 Q 0 22 6 18 Q 9 10 7 -2 Z" fill={c} />
+      {L.handBandage && !far && <g><path d="M -7 -4 L 8 -4 L 8 10 L -7 12 Z" fill="#E6E1D6" stroke="#9A958A" strokeWidth={1} />
+        <path d="M -7 0 L 8 -1 M -7 5 L 8 4" stroke="#B9B4A8" strokeWidth={0.8} /><ellipse cx={1} cy={4} rx={3} ry={2.4} fill="#8E2A22" opacity={0.5} /></g>}
       <path d="M 5 2 Q 12 6 11 13" stroke={c} strokeWidth={5} strokeLinecap="round" fill="none" />
       <path d="M -3 15 L -3 19 M 0 16 L 0 21 M 3 15 L 3 20" stroke={shade(c, -0.3)} strokeWidth={1.2} opacity={0.6} />
       {hold === "phone" && <g transform="translate(2 12) rotate(-20)">
@@ -95,6 +109,11 @@ const Head: React.FC<{ L: FigureLook; expr: HeroPose["expr"]; frame: number; glo
       <path d="M 24 -6 Q 22 -3 23 0" stroke={shade(L.skinShade, -0.2)} strokeWidth={1.4} fill="none" opacity={0.6} />
       {L.stubble && <path d="M 6 27 C 15 28 23 25 25.5 18 L 25 12 Q 18 18 10 16 Q 0 14 -10 14 C -6 20 0 25 6 27 Z" fill={L.hair} opacity={0.35} />}
       {L.blush && <ellipse cx={16} cy={9} rx={6} ry={3.5} fill={L.blush} opacity={0.35} />}
+      {L.zombie && <g>
+        <path d="M 24 16 q 2 6 -1 12 M 20 17 q -1 5 1 9" stroke="#6A1A16" strokeWidth={2.2} fill="none" />
+        <path d="M -12 -14 q 6 4 4 12 q -2 6 2 12 M 4 -24 q 4 6 0 10" stroke="#4A5A4A" strokeWidth={1.2} fill="none" opacity={0.8} />
+        <ellipse cx={15} cy={-3} rx={8} ry={6} fill="#1A1E1A" opacity={0.35} />
+      </g>}
       {/* ухо */}
       <ellipse cx={-6} cy={2} rx={4.5} ry={7.5} fill={L.skin} stroke={shade(L.skinShade, -0.25)} strokeWidth={1.2} />
       <path d="M -6 -2 q 2 3 0 6" stroke={L.skinShade} strokeWidth={1.4} fill="none" />
@@ -104,7 +123,8 @@ const Head: React.FC<{ L: FigureLook; expr: HeroPose["expr"]; frame: number; glo
       {/* глаз */}
       <g transform={`translate(15 -3) scale(1 ${eyeOpen})`}>
         <path d="M -5 0 Q 0 -4.5 5.5 -0.5 Q 0 3.5 -5 0 Z" fill="#F2EEE6" />
-        <circle cx={1.2 + look} cy={0} r={2.6} fill={L.iris} /><circle cx={1.4 + look} cy={0} r={1.3} fill="#0A0A0A" /><circle cx={2.2 + look} cy={-0.9} r={0.7} fill="#FFFFFF" />
+        {L.zombie ? <><circle cx={1} cy={0} r={2.8} fill="#D8DCC8" /><path d="M -5 0 Q 0 -4.5 5.5 -0.5" stroke="#8A2A22" strokeWidth={1.4} fill="none" /></>
+          : <><circle cx={1.2 + look} cy={0} r={2.6} fill={L.iris} /><circle cx={1.4 + look} cy={0} r={1.3} fill="#0A0A0A" /><circle cx={2.2 + look} cy={-0.9} r={0.7} fill="#FFFFFF" /></>}
         <path d={`M -5 0 Q 0 ${-4.5 + 9 * lid} 5.5 -0.5 L 5.5 -3 Q 0 -7 -5 -3 Z`} fill={L.skin} />
         <path d={`M -5.2 0 Q 0 ${-4.8 + 9 * lid} 5.8 -0.6`} stroke="#1A1210" strokeWidth={1.6} fill="none" strokeLinecap="round" />
         {L.lashes && <path d={`M 4.5 ${-1.5 + 2 * lid} l 2 -2 M 3 ${-2.6 + 3 * lid} l 1.5 -2.4`} stroke="#1A1210" strokeWidth={1} />}
@@ -195,6 +215,7 @@ const Arm: React.FC<{ L: FigureLook; p: HeroPose["armL"]; far?: boolean; d: Retu
       <g transform={`translate(0 ${d.upper}) rotate(${p.el})`}>
         <Taper len={d.fore} w1={13 * k} w2={11 * k} fill={c} hi={far ? undefined : shade(L.top, 0.4)} fold />
         <ellipse cx={0} cy={d.fore} rx={6.5 * k} ry={3} fill={shade(c, -0.25)} />
+        {L.zombie && <path d={`M ${-7 * k} ${d.fore - 4} l 3 6 l 3 -5 l 3 6 l 3 -6 l 2 4`} stroke={shade(c, -0.4)} strokeWidth={2} fill="none" />}
         <g transform={`translate(0 ${d.fore}) rotate(${p.wr})`}><Hand L={L} far={far} hold={hold} glow={glow} s={k} /></g>
       </g>
     </g>
