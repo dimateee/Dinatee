@@ -1,6 +1,6 @@
 import React from "react";
 import { AbsoluteFill, useCurrentFrame } from "remotion";
-import { runPose, STAND, T_COACH, T_GIRL, T_MALOY, T_ME, T_RYZHIY, T_SHTURMAN, Toon } from "../../rig/Toon";
+import { runPose, STAND, T_COACH, T_EGOR, T_GIRL, T_ILHA, T_MALOY, T_ME, T_PINK, T_RED, T_RYZHIY, T_SBORNIK, T_SHTURMAN, Toon } from "../../rig/Toon";
 import { Forest, Podium, StartArch } from "../../scenes/Tur";
 import { useFonts } from "../../useFonts";
 
@@ -33,6 +33,18 @@ export const TurTest: React.FC<{ v?: number }> = ({ v = 0 }) => {
           <Toon id="m" x={540} y={1260} s={0.85} look={T_MALOY} pose={{ ...STAND, armR: { sh: 160, el: 10 } }} expr="proud" propR="cup" frame={f} />
           <Toon id="sh" x={830} y={1400} s={0.85} look={T_SHTURMAN} pose={{ ...STAND, armL: { sh: 60, el: 60 } }} expr="tongue" propL="compass" frame={f} />
           <Toon id="r" x={250} y={1350} s={0.85} look={T_RYZHIY} pose={STAND} expr="smile" frame={f} />
+        </svg>
+      </>)}
+      {v === 3 && (<>
+        <Forest id="t3" frame={f} />
+        <svg viewBox="0 0 1080 1920" width={1080} height={1920} style={{ position: "absolute", inset: 0 }}>
+          {([[190, 1060, T_ILHA, "ИЛЬХА", "smug"], [540, 1020, T_SBORNIK, "ЧЕЛИК ИЗ СБОРНОЙ", "neutral"], [890, 1060, T_PINK, "РОЗОВЫЙ", "grin"],
+            [300, 1640, T_EGOR, "ЕГОР", "tired"], [780, 1640, T_RED, "РЫЖИЙ", "smile"]] as const).map(([x, y, lk, nm, ex], i) => (
+            <g key={i}>
+              <Toon id={`c${i}`} x={x} y={y} s={0.88} look={lk} pose={STAND} expr={ex} frame={f} />
+              <rect x={x - 170} y={y + 14} width={340} height={58} rx={14} fill="#1E1418" opacity={0.85} />
+              <text x={x} y={y + 56} textAnchor="middle" fontFamily="Arial Black, Arial" fontWeight={900} fontSize={nm.length > 10 ? 28 : 38} fill="#FFE14A">{nm}</text>
+            </g>))}
         </svg>
       </>)}
     </AbsoluteFill>

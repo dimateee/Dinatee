@@ -6,8 +6,9 @@ import React from "react";
  */
 export type ToonLook = {
   skin: string; skinShade: string; hair: string; hairShade: string; hairStyle: "curly" | "spiky" | "bowl" | "side" | "buzz" | "long";
-  eyes: string; outfit: "moscow" | "blue" | "tee" | "coach"; tee?: string; pants: string; shoes: string; stubble?: boolean; freckles?: boolean;
+  eyes: string; outfit: "moscow" | "blue" | "tee" | "coach" | "hoodie" | "jersey"; tee?: string; pants: string; shoes: string; stubble?: boolean; freckles?: boolean;
   helmet?: string; cap?: boolean; glasses?: boolean;
+  backCap?: string; bag?: string; thin?: number; num?: string;
 };
 export type ToonExpr = "neutral" | "smile" | "grin" | "smug" | "panic" | "shock" | "angry" | "tired" | "proud" | "tongue" | "facepalm";
 export type Arm = { sh: number; el: number };
@@ -35,6 +36,17 @@ export const T_ME: ToonLook = { skin: "#F4CDB4", skinShade: "#DDA286", hair: "#9
   outfit: "tee", tee: "#F4A6C0", pants: "#2E3A55", shoes: "#2A2A2A", freckles: true };
 export const T_COACH: ToonLook = { skin: "#E8BFA0", skinShade: "#C99478", hair: "#5A4636", hairShade: "#3A2C20", hairStyle: "buzz", eyes: "#4A3A2A",
   outfit: "coach", pants: "#1A1A20", shoes: "#3A3A44", stubble: true };
+// «Без компаса» с2 — подростковый состав
+export const T_EGOR: ToonLook = { skin: "#F8D9C4", skinShade: "#E3AE92", hair: "#B08A5A", hairShade: "#755430", hairStyle: "bowl", eyes: "#6A8A9A",
+  outfit: "moscow", pants: "#1E1E26", shoes: "#F2F2F2", thin: 0.78 };
+export const T_ILHA: ToonLook = { skin: "#EFC6A8", skinShade: "#D49A7C", hair: "#3A2A20", hairShade: "#20160F", hairStyle: "buzz", eyes: "#4A3A2A",
+  outfit: "hoodie", pants: "#2A2E3A", shoes: "#F0F0F0", backCap: "#F4F4F6", bag: "#2A2A30" };
+export const T_PINK: ToonLook = { skin: "#F4CDB4", skinShade: "#DDA286", hair: "#A88360", hairShade: "#6E5034", hairStyle: "side", eyes: "#5A6A3A",
+  outfit: "tee", tee: "#F79CC0", pants: "#2E3A55", shoes: "#2A2A2A" };
+export const T_SBORNIK: ToonLook = { skin: "#F7D2BC", skinShade: "#E2A88E", hair: "#D8B878", hairShade: "#9A7A44", hairStyle: "curly", eyes: "#5C7A3A",
+  outfit: "moscow", pants: "#2A2A33", shoes: "#F2F2F2" };
+export const T_RED: ToonLook = { skin: "#F5D6C6", skinShade: "#DFA894", hair: "#9E2A2E", hairShade: "#5E1418", hairStyle: "curly", eyes: "#4A7FB0",
+  outfit: "jersey", pants: "#1E1E26", shoes: "#E8503A", num: "1" };
 export const T_GIRL: ToonLook = { skin: "#F8D6C4", skinShade: "#E2A890", hair: "#D9873A", hairShade: "#A85A1E", hairStyle: "long", eyes: "#5A7A4A",
   outfit: "blue", pants: "#D42A2A", shoes: "#F0F0F0", cap: true };
 
@@ -79,19 +91,25 @@ export const Toon: React.FC<{ id: string; x: number; y: number; s?: number; look
   blink?: number; talk?: number; propR?: Prop; propL?: Prop; rope?: boolean; frame?: number; flip?: boolean; sweat?: boolean; blush?: boolean }> =
   ({ id, x, y, s = 1, look, pose = STAND, expr = "neutral", lookX = 0, lookY = 0, blink = 0, talk = 0, propR = "none", propL = "none", rope, frame = 0, flip, sweat, blush }) => {
   const L = (n: string) => `${id}-${n}`;
-  const jacket = look.outfit === "moscow" ? "#D42A2A" : look.outfit === "tee" ? (look.tee ?? "#F4A6C0") : "#2346B8";
-  const jacketShade = look.outfit === "moscow" ? "#9A1A1A" : look.outfit === "tee" ? "#D9809C" : "#16307E";
-  const sleeve = look.outfit === "moscow" ? "#F4F4F4" : look.outfit === "tee" ? look.skin : jacket;
-  const sleeveShade = look.outfit === "moscow" ? "#C8CCD6" : look.outfit === "tee" ? look.skinShade : jacketShade;
+  const O = look.outfit;
+  const jacket = O === "moscow" || O === "jersey" ? "#D42A2A" : O === "tee" ? (look.tee ?? "#F4A6C0") : O === "hoodie" ? "#24242C" : "#2346B8";
+  const jacketShade = O === "moscow" || O === "jersey" ? "#9A1A1A" : O === "tee" ? "#D9809C" : O === "hoodie" ? "#111116" : "#16307E";
+  const sleeve = O === "moscow" ? "#F4F4F4" : O === "tee" ? look.skin : jacket;
+  const sleeveShade = O === "moscow" ? "#C8CCD6" : O === "tee" ? look.skinShade : jacketShade;
+  const bw = look.thin ?? 1;
   const hipY = -150 - (pose.bob ?? 0), neckY = hipY - 118;
   const armLen = [66, 60], legLen = [74, 72];
 
   const arm = (a: Arm, side: 1 | -1, prop: Prop) => (
-    <g transform={`translate(${side * 52}, ${neckY + 14}) scale(${side}, 1) rotate(${-a.sh})`}>
-      <Limb len={armLen[0]} w0={34} w1={30} fill={sleeve} shade={sleeveShade} />
+    <g transform={`translate(${side * 52 * bw}, ${neckY + 14}) scale(${side}, 1) rotate(${-a.sh})`}>
+      <Limb len={armLen[0]} w0={34 * bw} w1={30 * bw} fill={sleeve} shade={sleeveShade} />
+      {O === "jersey" && <rect x={-4} y={4} width={6} height={armLen[0] - 6} fill="#FFFFFF" />}
+      {O === "tee" && <Limb len={30} w0={38 * bw} w1={36 * bw} fill={jacket} shade={jacketShade} />}
       {look.outfit === "moscow" && (<g><rect x={-15} y={6} width={6} height={armLen[0] - 8} fill="#FFFFFF" /><rect x={-9} y={6} width={6} height={armLen[0] - 8} fill="#2A5ACF" /><rect x={-3} y={6} width={6} height={armLen[0] - 8} fill="#D42A2A" /></g>)}
       <g transform={`translate(0, ${armLen[0]}) rotate(${-a.el})`}>
-        <Limb len={armLen[1]} w0={30} w1={26} fill={sleeve} shade={sleeveShade} />
+        <Limb len={armLen[1]} w0={30 * bw} w1={26 * bw} fill={sleeve} shade={sleeveShade} />
+        {O === "jersey" && <rect x={-4} y={0} width={6} height={armLen[1] - 4} fill="#FFFFFF" />}
+        {O === "hoodie" && <rect x={-15 * bw} y={armLen[1] - 14} width={30 * bw} height={12} rx={5} fill="#16161C" stroke={LN} strokeWidth={3} />}
         {look.outfit === "moscow" && (<g><rect x={-13} y={0} width={5} height={armLen[1] - 6} fill="#FFFFFF" /><rect x={-8} y={0} width={5} height={armLen[1] - 6} fill="#2A5ACF" /><rect x={-3} y={0} width={5} height={armLen[1] - 6} fill="#D42A2A" /></g>)}
         <g transform={`translate(0, ${armLen[1] + 8}) scale(${side}, 1)`}><Hand skin={look.skin} prop={prop} frame={frame} up={side * (a.sh + a.el)} /></g>
       </g>
@@ -100,10 +118,10 @@ export const Toon: React.FC<{ id: string; x: number; y: number; s?: number; look
   const leg = (l: Leg, side: 1 | -1) => {
     const lift = l.lift ?? 0;
     return (
-      <g transform={`translate(${side * 24}, ${hipY}) scale(${side}, 1) rotate(${-l.hip})`}>
-        <g transform={`scale(1, ${1 - lift})`}><Limb len={legLen[0]} w0={42} w1={36} fill={look.pants} shade="#000" /></g>
+      <g transform={`translate(${side * 24 * bw}, ${hipY}) scale(${side}, 1) rotate(${-l.hip})`}>
+        <g transform={`scale(1, ${1 - lift})`}><Limb len={legLen[0]} w0={42 * bw} w1={36 * bw} fill={look.pants} shade="#000" /></g>
         <g transform={`translate(0, ${legLen[0] * (1 - lift)}) rotate(${l.knee * 0.5})`}>
-          <Limb len={legLen[1] * (1 - lift * 0.4)} w0={36} w1={32} fill={look.pants} shade="#000" />
+          <Limb len={legLen[1] * (1 - lift * 0.4)} w0={36 * bw} w1={32 * bw} fill={look.pants} shade="#000" />
           {look.pants === "#D42A2A" && <rect x={12} y={0} width={4} height={legLen[1] * (1 - lift * 0.4)} fill="#FFFFFF" />}
           <g transform={`translate(4, ${legLen[1] * (1 - lift * 0.4) + 4})`}>
             <path d="M -22 -6 Q -24 14 -6 16 L 40 16 Q 50 14 46 2 Q 40 -8 20 -10 L -18 -12 Z" fill={look.shoes} stroke={LN} strokeWidth={W} strokeLinejoin="round" />
@@ -226,6 +244,8 @@ export const Toon: React.FC<{ id: string; x: number; y: number; s?: number; look
         {rope && <g><ellipse cx={-10} cy={neckY + 60} rx={70} ry={54} fill="none" stroke="#E8762A" strokeWidth={16} /><ellipse cx={-10} cy={neckY + 60} rx={70} ry={54} fill="none" stroke="#F4A04A" strokeWidth={6} strokeDasharray="6 10" /></g>}
         {arm(pose.armL, -1, propL)}
         {/* торс */}
+        <g transform={`scale(${bw}, 1)`}>
+        {O === "hoodie" && <path d={`M -62 ${neckY + 14} Q -70 ${neckY - 34} 0 ${neckY - 40} Q 70 ${neckY - 34} 62 ${neckY + 14} Z`} fill="#16161C" stroke={LN} strokeWidth={W} strokeLinejoin="round" />}
         <path d={`M -56 ${neckY + 6} Q -64 ${neckY + 60} -50 ${hipY + 6} L 50 ${hipY + 6} Q 64 ${neckY + 60} 56 ${neckY + 6} Q 0 ${neckY - 8} -56 ${neckY + 6} Z`} fill={`url(#${L("jk")})`} stroke={LN} strokeWidth={W} strokeLinejoin="round" />
         {look.outfit === "moscow" && (<g>
           <path d={`M -56 ${neckY + 6} Q -30 ${neckY + 30} -26 ${neckY + 60} L -54 ${neckY + 54} Z M 56 ${neckY + 6} Q 30 ${neckY + 30} 26 ${neckY + 60} L 54 ${neckY + 54} Z`} fill="#F4F4F4" />
@@ -239,9 +259,27 @@ export const Toon: React.FC<{ id: string; x: number; y: number; s?: number; look
           <path d={`M 18 ${neckY + 44} l 26 -6 l -6 8 l 8 2 Z`} fill="#F4F4F4" opacity={0.85} />
           {look.outfit === "coach" && <path d={`M -20 ${neckY + 4} L 0 ${neckY + 36} L 20 ${neckY + 4}`} fill="#F4F4F4" stroke={LN} strokeWidth={3} />}
         </g>)}
-        {look.outfit !== "tee" && <path d={`M 0 ${neckY + 4} L 0 ${hipY + 4}`} stroke={look.outfit === "moscow" ? "#F4F4F4" : "#E8E8F0"} strokeWidth={4} />}
+        {O !== "tee" && O !== "hoodie" && O !== "jersey" && <path d={`M 0 ${neckY + 4} L 0 ${hipY + 4}`} stroke={look.outfit === "moscow" ? "#F4F4F4" : "#E8E8F0"} strokeWidth={4} />}
         {look.outfit === "tee" && <path d={`M -22 ${neckY + 2} Q 0 ${neckY + 24} 22 ${neckY + 2}`} fill="none" stroke="#D9809C" strokeWidth={6} />}
         <path d={`M -48 ${hipY - 4} L 48 ${hipY - 4}`} stroke={jacketShade} strokeWidth={8} opacity={0.6} />
+        {O === "hoodie" && (<g>
+          <path d={`M -40 ${neckY + 2} Q 0 ${neckY + 30} 40 ${neckY + 2}`} fill="none" stroke="#0A0A0E" strokeWidth={10} strokeLinecap="round" />
+          <path d={`M -12 ${neckY + 18} l -2 40 M 12 ${neckY + 18} l 2 40`} stroke="#F2F2F2" strokeWidth={4} strokeLinecap="round" />
+          <path d={`M -38 ${hipY - 54} L 38 ${hipY - 54} L 48 ${hipY - 10} L -48 ${hipY - 10} Z`} fill="#1A1A20" stroke={LN} strokeWidth={4} strokeLinejoin="round" />
+          <path d={`M -30 ${neckY + 30} Q -40 ${neckY + 70} -30 ${neckY + 90}`} stroke="#3A3A46" strokeWidth={4} fill="none" opacity={0.8} />
+        </g>)}
+        {O === "jersey" && (<g>
+          <path d={`M -24 ${neckY + 2} L 0 ${neckY + 34} L 24 ${neckY + 2}`} fill="none" stroke="#F4F4F4" strokeWidth={8} strokeLinejoin="round" />
+          <path d={`M -54 ${neckY + 20} L -50 ${hipY} M 54 ${neckY + 20} L 50 ${hipY}`} stroke="#F4F4F4" strokeWidth={7} />
+          <text x={0} y={neckY + 96} textAnchor="middle" fontFamily="Arial Black, Arial" fontWeight={900} fontSize={46} fill="#F4F4F4" stroke={LN} strokeWidth={2.5}>{look.num ?? "7"}</text>
+        </g>)}
+        </g>
+        {look.bag && (<g>
+          <path d={`M ${-46 * bw} ${neckY + 4} L ${44 * bw} ${hipY - 18}`} stroke={LN} strokeWidth={14} strokeLinecap="round" />
+          <path d={`M ${-46 * bw} ${neckY + 4} L ${44 * bw} ${hipY - 18}`} stroke={look.bag} strokeWidth={8} strokeLinecap="round" />
+          <rect x={22 * bw} y={hipY - 40} width={52} height={36} rx={10} fill={look.bag} stroke={LN} strokeWidth={4} />
+          <path d={`M ${22 * bw + 6} ${hipY - 28} l 40 0`} stroke="#F2F2F2" strokeWidth={3} opacity={0.7} />
+        </g>)}
         <g transform={`translate(0, ${hy}) rotate(${pose.head ?? 0}, 0, 70)`}>
           {look.hairStyle !== "long" && hair(true)}
           <rect x={-18} y={52} width={36} height={34} fill={look.skinShade} stroke={LN} strokeWidth={W} />
@@ -258,6 +296,14 @@ export const Toon: React.FC<{ id: string; x: number; y: number; s?: number; look
           <ellipse cx={2} cy={24} rx={5} ry={3} fill="#FFFFFF" opacity={0.5} />
           {mouth()}
           {hair(false)}
+          {look.backCap && (<g>
+            <path d="M 50 -96 Q 120 -110 132 -80 Q 112 -70 70 -74 Z" fill={look.backCap} stroke={LN} strokeWidth={4} strokeLinejoin="round" />
+            <path d="M -92 -36 Q -94 -128 0 -130 Q 94 -128 92 -36 Q 50 -54 0 -54 Q -50 -54 -92 -36 Z" fill={look.backCap} stroke={LN} strokeWidth={W} strokeLinejoin="round" />
+            <path d="M -30 -50 Q 0 -78 30 -50" fill={look.hair} stroke={LN} strokeWidth={4} />
+            <path d="M -36 -52 L 36 -52" stroke="#B8BCC8" strokeWidth={6} strokeLinecap="round" />
+            <path d="M -50 -110 Q 0 -126 40 -114" stroke="#FFFFFF" strokeWidth={8} fill="none" opacity={0.5} strokeLinecap="round" />
+            <circle cx={0} cy={-130} r={6} fill={look.backCap} stroke={LN} strokeWidth={3} />
+          </g>)}
           {look.helmet && (<g><path d="M -96 -30 Q -96 -134 0 -136 Q 96 -134 96 -30 Z" fill={look.helmet} stroke={LN} strokeWidth={W} />
             <path d="M -60 -110 Q 0 -128 60 -110" stroke="#FFFFFF" strokeWidth={8} fill="none" opacity={0.45} strokeLinecap="round" />
             <rect x={-26} y={-80} width={52} height={22} rx={4} fill="#F4F4F4" stroke={LN} strokeWidth={3} /></g>)}
