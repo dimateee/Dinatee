@@ -14,7 +14,9 @@ import { getPro, restoreForUser } from "../lib/pro-store.mjs";
 import { completeAiText } from "../lib/ai-chat.mjs";
 import { loadUserState, saveUserState } from "../lib/voice-store.mjs";
 import { runVoiceLog, DEFAULT_TZ } from "../lib/voice-log.mjs";
-import { pushTaskReminders } from "../lib/reminder-push.mjs";
+import { pushTaskReminders, reminderTz as reminderTzOf } from "../lib/reminder-push.mjs";
+import { takeVoiceQuota } from "../lib/voice-store.mjs";
+import { FREE_VOICE_LOGS } from "../lib/voice-log.mjs";
 import { resolvePro } from "../lib/pro-check.mjs";
 import { getStore } from "@netlify/blobs";
 
@@ -32,12 +34,23 @@ const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").
 const dateRu = (ms) => new Date(ms).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Moscow" });
 
 async function reminderTz(userId) {
-  try {
-    const rec = await getStore("ritm-reminders").get(`user:${userId}`, { type: "json" });
-    const tz = rec?.timezone || (typeof rec === "string" ? JSON.parse(rec).timezone : null);
-    if (tz && typeof tz === "string" && tz.length < 64) return tz;
-  } catch { /* пояса нет — Москва */ }
-  return DEFAULT_TZ;
+  return (await reminderTzOf(userId)) || DEFAULT_TZ;
+}
+
+// Telegram повторяет обновление, если ответ не пришёл вовремя (долгий ответ ИИ). Без этой проверки
+// одно и то же «съел банан, выпил воды» записывалось дважды. update_id у бота только растёт —
+// храним последний обработанный на человека (один ключ, не копятся) и меняем его условной записью.
+async function firstTimeUpdate(userId, updateId) {
+  if (!Number.isFinite(Number(updateId))) return true;
+  const s = getStore({ name: "ritm-voice", consistency: "strong" });
+  const key = `lastupd:${userId}`;
+  for (let i = 0; i < 4; i++) {
+    const got = await s.getWithMetadata(key, { type: "json" }).catch(() => null);
+    if (Number(got?.data?.id) >= Number(updateId)) return false;
+    const res = await s.setJSON(key, { id: Number(updateId) }, got?.etag ? { onlyIfMatch: got.etag } : { onlyIfNew: true }).catch(() => null);
+    if (!res || res.modified !== false) return true;
+  }
+  return true;
 }
 
 async function voiceReply(userId, text, username = "") {
@@ -53,6 +66,7 @@ async function voiceReply(userId, text, username = "") {
     loadRecord: () => loadUserState(userId),
     saveRecord: ({ base, state }) => saveUserState(userId, { base, state, via: "voice:telegram" }),
     onTasksAdded: (payload) => pushTaskReminders(userId, payload),
+    takeQuota: () => takeVoiceQuota(userId, FREE_VOICE_LOGS),
   });
 }
 
@@ -78,16 +92,18 @@ export default async (req) => {
   const answer = (cq, text) => tg("answerCallbackQuery", { callback_query_id: cq.id, text }).catch(() => {});
 
   // Статус Pro одной строкой — в приветствии и в /pro
-  const proLine = async (userId) => {
-    const p = await getPro(userId).catch(() => null);
+  const proLine = async (userId, username = "") => {
+    // Те же источники Pro, что у приложения и голосового ввода — включая вечную Pro по ID и нику
+    const p = await resolvePro(userId, { username }).catch(() => null);
+    if (p?.active && !p.until) return "💎 Pro активна навсегда";
     if (p?.active) return `💎 Pro активна до <b>${dateRu(p.until)}</b>`;
     if (p?.until) return `Pro закончилась ${dateRu(p.until)}. Продлить можно в приложении.`;
     return "Сейчас бесплатный план. Pro снимает лимиты на ИИ и открывает полную статистику — от 150 ₽.";
   };
-  const sendPro = async (chatId, userId) => send(chatId, [
+  const sendPro = async (chatId, userId, username = "") => send(chatId, [
     "<b>Подписка RITM Pro</b>",
     "",
-    await proLine(userId),
+    await proLine(userId, username),
     "",
     "Платил, а Pro не видна? Нажми «Восстановить покупку» — я перепроверю твои платежи. Если не найдётся — напиши в поддержку и приложи чек.",
   ].join("\n"), [
@@ -123,7 +139,7 @@ export default async (req) => {
         }
       } else if (data === "pro") {
         await answer(cq);
-        await sendPro(cq.message?.chat?.id || cq.from.id, cq.from.id);
+        await sendPro(cq.message?.chat?.id || cq.from.id, cq.from.id, cq.from?.username || "");
       } else if (data === "restore") {
         if (!verified) {
           await answer(cq, "Попробуй ещё раз через пару секунд");
@@ -188,7 +204,7 @@ export default async (req) => {
         "👥 Друзья, чат и совместные тренировки",
         "🌅 Зарядка, дыхание, дневник и книги",
         "",
-        await proLine(from.id),
+        await proLine(from.id, from.username || ""),
         "",
         "Жми <b>«Открыть RITM»</b> — анкета на минуту, и программа с нормой калорий готовы. RITM есть и на сайте, и приложением на телефоне — аккаунт и Pro те же.",
       ].join("\n"), [[openButton], [siteButton], [proButton, supportButton]]);
@@ -196,7 +212,7 @@ export default async (req) => {
     } else if (lower === "/app" || lower === "/open") {
       await send(chatId, "Открывай RITM и продолжай 💪", [[openButton], [siteButton]]);
     } else if (lower === "/pro" || lower === "/restore" || lower === "подписка") {
-      await sendPro(chatId, from.id);
+      await sendPro(chatId, from.id, from.username || "");
     } else if (lower === "/help" || lower === "помощь") {
       await send(chatId, [
         "<b>Что умеет RITM</b>",
@@ -223,8 +239,16 @@ export default async (req) => {
       ]);
     } else if (text.startsWith("/")) {
       await send(chatId, "Не знаю такой команды 🙂 Вот что есть: /start, /app, /pro, /help, /legal", [[openButton]]);
+    } else if (msg.chat.type && msg.chat.type !== "private") {
+      // В группах голосовой ввод не работает: чужие сообщения не должны попадать в дневник отправителя,
+      // а ответы бота с его записями — всей группе
+      if (msg.reply_to_message?.from?.is_bot) await send(chatId, "Записывать в дневник умею только в личных сообщениях — напиши мне напрямую 🙂", [[openButton]]);
+    } else if (msg.photo || msg.document) {
+      await send(chatId, "Фото еды распознаю в приложении: Питание → «Сфотографировать еду». Здесь понимаю текст, например «съел банан, выпил 2 стакана воды».", [[openButton]]);
     } else if (!verified) {
       await send(chatId, "Бот обновляет подключение — напиши то же самое ещё раз через пару секунд.");
+    } else if (!(await firstTimeUpdate(from.id, update.update_id))) {
+      // повтор того же сообщения от Telegram — уже записано
     } else {
       // Свободный текст — голосовое управление: еда, вода, тренировка, бег, задачи и встречи, привычки, дневник, покупки
       const result = await voiceReply(from.id, text, from.username || "");

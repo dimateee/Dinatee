@@ -5,7 +5,7 @@
 // перерегистрирует весь список само (и тоже добавит «:pre») — дубля не будет: ключ-замок
 // в reminder-scheduler.mjs строится по id.
 import { getStore } from "@netlify/blobs";
-import { timeMinus } from "./voice-log.mjs";
+import { timeMinus, validTz, DEFAULT_TZ } from "./voice-log.mjs";
 
 const remStore = () => globalThis.__ritmReminderStore || getStore("ritm-reminders");
 
@@ -18,15 +18,26 @@ export function reminderEntriesFor(date, task) {
   return out;
 }
 
-export async function pushTaskReminders(userId, { tasks = [], tz = "Europe/Moscow" } = {}, store = remStore()) {
+// Часовой пояс человека из настроек напоминаний (их регистрирует приложение) — или null
+export async function reminderTz(userId, store = remStore()) {
+  try {
+    let rec = await store.get(`user:${userId}`, { type: "json" });
+    if (typeof rec === "string") rec = JSON.parse(rec);
+    return validTz(rec?.timezone);
+  } catch { return null; }
+}
+
+export async function pushTaskReminders(userId, { tasks = [], tz = DEFAULT_TZ } = {}, store = remStore()) {
   const entries = tasks.flatMap(({ date, task }) => reminderEntriesFor(date, task));
   if (!entries.length || !userId) return { ok: true, added: 0 };
   const key = `user:${userId}`;
   let rec = await store.get(key, { type: "json" }).catch(() => null);
   if (typeof rec === "string") { try { rec = JSON.parse(rec); } catch { rec = null; } }
+  // Новая запись (человек ещё не открывал приложение): только напоминания о задачах. Раньше пустые
+  // настройки означали «всё включено», и бот начинал каждое утро слать непрошеный «План на день».
   const base = rec && typeof rec === "object" ? rec : {
     userId: Number(userId), chatId: Number(userId), firstName: "", username: "",
-    timezone: tz, reminders: {}, tasks: [], trainingByDay: {},
+    timezone: validTz(tz) || DEFAULT_TZ, reminders: { enabled: true, plan: false, training: false, tasks: true }, tasks: [], trainingByDay: {},
   };
   const ids = new Set(entries.map((e) => e.id));
   const list = [...(Array.isArray(base.tasks) ? base.tasks : []).filter((t) => !ids.has(t.id)), ...entries].slice(-500);

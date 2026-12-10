@@ -97,9 +97,13 @@ export default async (req, context) => {
   let sent = 0;
   for (const item of blobs) {
     if (!item.key.startsWith("user:")) continue;
+    try {
     const raw = await store.get(item.key, { type:"json" }).catch(() => null);
     if (!raw?.userId) continue;
-    const p = partsInZone(now, raw.timezone || "Europe/Moscow");
+    // Неверный пояс («MSK», «GMT+3») раньше бросал ошибку и обрывал рассылку всем, кто дальше по списку
+    let zone = "Europe/Moscow";
+    try { if (raw.timezone) { new Intl.DateTimeFormat("en-GB", { timeZone: String(raw.timezone).trim() }); zone = String(raw.timezone).trim(); } } catch { /* Москва */ }
+    const p = partsInZone(now, zone);
     const cfg = { enabled:true, plan:true, training:true, tasks:true, planTime:"08:00", trainingTime:"18:00", ...(raw.reminders || {}) };
     if (!cfg.enabled) continue;
     const today = keyOf(p);
@@ -127,6 +131,7 @@ export default async (req, context) => {
         await sendOnce(`task:${t.id}`, `⏰ RITM · Задача\n\n${t.text || "Пора выполнить задачу."}`);
       }
     }
+    } catch (e) { console.error("reminder", item.key, e?.message || e); }
   }
 
   // Фиксированное окно в начале суток по UTC — не зависит от часовых поясов пользователей.

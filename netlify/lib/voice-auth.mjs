@@ -8,7 +8,9 @@ export async function authVoice(req, deps = {}) {
   if (bearer) {
     const session = (deps.verifySession || verifySession)(bearer[1].trim());
     if (session) return { ok: true, user: session, via: "web" };
-    const sc = await (deps.verifyShortcutToken || verifyShortcutToken)(bearer[1].trim());
+    let sc;
+    try { sc = await (deps.verifyShortcutToken || verifyShortcutToken)(bearer[1].trim()); }
+    catch { return { ok: false, code: "storage_unavailable", status: 503 }; }
     if (sc) return { ok: true, user: { id: sc.id, first_name: "", username: "" }, via: "shortcut" };
     return { ok: false, code: "session_invalid", status: 401 };
   }

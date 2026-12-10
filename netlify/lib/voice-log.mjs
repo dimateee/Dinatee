@@ -94,23 +94,19 @@ export function occursOnKey(task, key) {
   }
   return false;
 }
+// Часовой пояс из Быстрой команды или запроса: «MSK», «GMT+3», «Москва», с пробелом в конце —
+// не IANA-имя. Такое раньше роняло рассылку напоминаний и писало записи во вчерашний день (часы сервера — UTC).
+export function validTz(tz) {
+  const t = typeof tz === "string" ? tz.trim() : "";
+  if (!t || t.length > 64) return null;
+  try { new Intl.DateTimeFormat("en-GB", { timeZone: t }).format(0); return t; } catch { return null; }
+}
 export function dateKeyInTz(now = new Date(), tz = DEFAULT_TZ) {
-  try {
-    return new Intl.DateTimeFormat("en-CA", { timeZone: tz || DEFAULT_TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
-  } catch {
-    const d = now instanceof Date ? now : new Date(now);
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${d.getFullYear()}-${m}-${day}`;
-  }
+  return new Intl.DateTimeFormat("en-CA", { timeZone: validTz(tz) || DEFAULT_TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
 export function hourInTz(now = new Date(), tz = DEFAULT_TZ) {
-  try {
-    return Number(new Intl.DateTimeFormat("en-GB", { timeZone: tz || DEFAULT_TZ, hour: "2-digit", hour12: false }).format(now));
-  } catch {
-    return (now instanceof Date ? now : new Date(now)).getHours();
-  }
+  return Number(new Intl.DateTimeFormat("en-GB", { timeZone: validTz(tz) || DEFAULT_TZ, hour: "2-digit", hour12: false }).format(now)) % 24;
 }
 
 export function extractJson(text) {
@@ -171,14 +167,12 @@ function makeFoodEntry(item, meal, now, seq) {
 }
 
 export function minuteInTz(now = new Date(), tz = DEFAULT_TZ) {
-  try {
-    return Number(new Intl.DateTimeFormat("en-GB", { timeZone: tz || DEFAULT_TZ, minute: "2-digit" }).format(now));
-  } catch {
-    return (now instanceof Date ? now : new Date(now)).getMinutes();
-  }
+  return Number(new Intl.DateTimeFormat("en-GB", { timeZone: validTz(tz) || DEFAULT_TZ, minute: "2-digit" }).format(now));
 }
 
 const KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+// Настоящая дата: «2026-02-30» и «2026-13-45» проходят по формату, но в календаре их нет
+const realDateKey = (k) => { if (!KEY_RE.test(k)) return false; const d = new Date(`${k}T00:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === k; };
 function addDaysKey(key, days) {
   const d = new Date(`${key}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -254,7 +248,7 @@ export function validateVoicePatch(raw, { hour = 12, dateKey = null } = {}) {
       const text = String((t && typeof t === "object" ? t.text : t) || "").trim().slice(0, 200);
       if (!text) return null;
       const time = t && typeof t === "object" ? normTime(t.time) : null;
-      let date = t && typeof t === "object" && KEY_RE.test(String(t.date || "")) ? String(t.date) : null;
+      let date = t && typeof t === "object" && realDateKey(String(t.date || "")) ? String(t.date) : null;
       if (date && dateKey && (date < addDaysKey(dateKey, -1) || date > addDaysKey(dateKey, 366))) date = null;
       const rb = t && typeof t === "object" ? int(t.remindBefore, 0, 24 * 60) : null;
       const remindBefore = time ? (rb != null ? rb : DEFAULT_REMIND_BEFORE) : 0;
@@ -328,7 +322,9 @@ const stems = (s) => normName(s).split(" ").filter((w) => w.length >= 3).map((w)
 export function nameMatches(name, query) {
   const a = normName(name), b = normName(query);
   if (!a || !b) return false;
-  if (a.includes(b) || b.includes(a)) return true;
+  if (a === b) return true;
+  // Подстрока — только для названий от 4 букв: иначе «Сон» совпадал с «отнёс сонату», «ТО» — с «сделал фото»
+  if ((b.length >= 4 && a.includes(b)) || (a.length >= 4 && b.includes(a))) return true;
   const sa = stems(a), sb = stems(b);
   if (!sb.length) return false;
   const hits = sb.filter((x) => sa.some((y) => y.startsWith(x) || x.startsWith(y))).length;
@@ -612,7 +608,10 @@ export function summarizePatch(patch, { isPro = false, used = 0, report = null, 
     else if (report) lines.push(`📚 Книги: +${patch.reading.pages} стр. — книгу не нашёл, добавь её в раздел «Книги»`);
     else lines.push(`📚 Книги: +${patch.reading.pages} стр.`);
   }
-  let text = "Записал:\n" + lines.join("\n");
+  // Telegram не принимает сообщения длиннее 4096 символов — длинный отчёт обрезаем, иначе ответа не будет вовсе
+  let listText = lines.join("\n");
+  if (listText.length > 3300) listText = listText.slice(0, 3300).replace(/\n[^\n]*$/, "") + "\n…и ещё — всё записано, подробности в приложении.";
+  let text = "Записал:\n" + listText;
   if (!isPro) {
     const left = Math.max(0, FREE_VOICE_LOGS - used);
     text += left > 0
@@ -634,12 +633,13 @@ export async function runVoiceLog({
   loadRecord,
   saveRecord,
   onTasksAdded,
+  takeQuota,
 }) {
   const rawText = String(text || "").trim();
   if (!rawText) return { ok: false, error: "bad_text", status: 400, message: "Пустая запись. Скажи, что сделать, например: «съел банан, пробежал 10 км»." };
   if (rawText.length > MAX_TEXT) return { ok: false, error: "too_long", status: 400, message: "Слишком длинная запись — сократи до нескольких предложений." };
 
-  const zone = String(tz || DEFAULT_TZ).slice(0, 64);
+  const zone = validTz(tz) || DEFAULT_TZ;
   const dateKey = dateKeyInTz(now, zone);
   const hour = hourInTz(now, zone);
   const minute = minuteInTz(now, zone);
@@ -654,6 +654,14 @@ export async function runVoiceLog({
   }
 
   if (typeof completeAi !== "function") return { ok: false, error: "ai_missing", status: 500, message: "Разбор записи сейчас недоступен. Попробуй через минуту." };
+  // Бесплатный лимит — ещё и на сервере (по московской дате, вне данных пользователя): его не сбросить
+  // записью своего состояния и не обойти другим часовым поясом; считаем каждое обращение к ИИ
+  if (!isPro && typeof takeQuota === "function") {
+    const q = await takeQuota().catch(() => ({ ok: true }));
+    if (!q.ok) {
+      return { ok: false, error: "limit", status: 403, message: `Бесплатно — ${FREE_VOICE_LOGS} голосовых записей в день, как у помощника. В Pro — без лимита. Открой подписку в приложении или напиши /pro.` };
+    }
+  }
 
   let aiText;
   try {
@@ -680,7 +688,10 @@ export async function runVoiceLog({
       };
     }
     const { state: next, report } = applyVoicePatchDetailed(state, patch, { dateKey, now: now.getTime() });
-    const saved = await saveRecord({ base: rec?.updatedAt ?? null, state: next });
+    let saved;
+    try { saved = await saveRecord({ base: rec?.updatedAt ?? null, state: next }); }
+    catch { return { ok: false, error: "storage", status: 503, message: "Хранилище сейчас недоступно — запись не сохранена. Попробуй через минуту." }; }
+    if (saved?.error === "too_large") return { ok: false, error: "too_large", status: 413, message: "Данных стало слишком много для одной записи. Открой приложение — оно сохранит их само." };
     if (saved?.ok) {
       const used = voiceLogsUsed(next, dateKey);
       const timed = report.tasksAdded.filter((x) => x.task.time);

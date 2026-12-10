@@ -54,9 +54,11 @@ export async function verifyShortcutToken(raw) {
   const token = String(raw || "").trim();
   if (!token.startsWith("ritm_sk_") || token.length < 20 || token.length > 80) return null;
   const hash = hashShortcutToken(token);
-  const rec = await store().get(hashKey(hash), { type: "json" }).catch(() => null);
+  // Ошибку хранилища не превращаем в «токен не найден»: иначе виджет советует создать новый токен,
+  // а это отзывает рабочий токен Быстрой команды. Ошибка уходит выше и превращается в 503.
+  const rec = await store().get(hashKey(hash), { type: "json" });
   if (!rec?.userId) return null;
-  const meta = await store().get(userKey(rec.userId), { type: "json" }).catch(() => null);
+  const meta = await store().get(userKey(rec.userId), { type: "json" });
   if (!meta?.hash || meta.hash !== hash) return null;
   return { id: Number(rec.userId) };
 }

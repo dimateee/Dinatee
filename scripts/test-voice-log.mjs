@@ -2,8 +2,9 @@
 import {
   extractJson, validateVoicePatch, applyVoicePatch, summarizePatch,
   patchHasAnything, voiceLimitReached, runVoiceLog, dateKeyInTz,
-  FREE_VOICE_LOGS, applyVoicePatchDetailed, buildPromptContext, buildCalendarEvents, calendarFields, nameMatches, timeMinus, normTime,
+  FREE_VOICE_LOGS, applyVoicePatchDetailed, buildPromptContext, buildCalendarEvents, calendarFields, nameMatches, timeMinus, normTime, validTz, hourInTz,
 } from "../netlify/lib/voice-log.mjs";
+import { saveUserState, takeVoiceQuota } from "../netlify/lib/voice-store.mjs";
 import { reminderEntriesFor, pushTaskReminders } from "../netlify/lib/reminder-push.mjs";
 import { resolvePro } from "../netlify/lib/pro-check.mjs";
 
@@ -325,6 +326,44 @@ console.log("17. Pro на сервере: подписчик не упирает
   const free = await runWith('{"waterMl": 200}', { state: { voiceLogs: { "2026-11-23": FREE_VOICE_LOGS } }, isPro: false });
   check("Free: седьмая запись — limit", free.res.ok === false && free.res.error === "limit");
 }
+
+console.log("18. исправления после проверки кода");
+check("пояс «MSK», «Москва», с пробелом — не IANA → null", validTz("MSK") === null && validTz("Москва") === null && validTz("Europe/Moscow ") === "Europe/Moscow" && validTz("Asia/Yekaterinburg") === "Asia/Yekaterinburg");
+const at0130msk = new Date(Date.UTC(2026, 11, 10, 22, 30)); // 01:30 по Москве 11 декабря
+check("неверный пояс → дата и час по Москве, а не по UTC сервера", dateKeyInTz(at0130msk, "MSK") === "2026-12-11" && hourInTz(at0130msk, "GMT+3") === 1, `${dateKeyInTz(at0130msk, "MSK")} ${hourInTz(at0130msk, "GMT+3")}`);
+const badDates = validateVoicePatch({ tasks: [{ text: "Встреча", date: "2026-02-30", time: "17:00" }, { text: "Звонок", date: "2026-13-45" }] }, { hour: 10, dateKey: "2026-02-10" });
+check("несуществующие даты задач заменяются на сегодня", badDates.tasks.every((t) => !t.date || t.date === "2026-02-10"), JSON.stringify(badDates.tasks.map((t) => t.date)));
+check("короткое название «Сон» не совпадает с «отнёс сонату»", !nameMatches("Сон", "отнёс сонату") && nameMatches("Сон", "сон") && nameMatches("Растяжка 10 минут", "растяжку"));
+const bigPatch = validateVoicePatch({ habitsDone: Array.from({ length: 200 }, (_, i) => `Привычка номер ${i} с длинным названием для проверки`), shopping: Array.from({ length: 15 }, (_, i) => `товар ${i} `.repeat(8)) }, { hour: 10 });
+const bigText = summarizePatch(bigPatch, { isPro: true, used: 1 });
+check("ответ бота не длиннее лимита Telegram", bigText.length < 4000, String(bigText.length));
+
+// Подставное хранилище с etag, как у Netlify Blobs
+const dataMem = new Map(); const dataTags = new Map();
+const etagStore = (mem, tags) => ({
+  async get(k) { return mem.has(k) ? JSON.parse(mem.get(k)) : null; },
+  async getWithMetadata(k) { return mem.has(k) ? { data: JSON.parse(mem.get(k)), etag: tags.get(k) } : null; },
+  async setJSON(k, v, o = {}) {
+    if (o.onlyIfNew && mem.has(k)) return { modified: false };
+    if (o.onlyIfMatch && tags.get(k) !== o.onlyIfMatch) return { modified: false };
+    mem.set(k, JSON.stringify(v)); tags.set(k, Math.random().toString(36)); return { modified: true };
+  },
+});
+globalThis.__ritmDataStore = etagStore(dataMem, dataTags);
+const first = await saveUserState(77, { base: null, state: { a: 1, updatedAt: 5 } });
+const v1 = first.updatedAt;
+const [x1, x2] = await Promise.all([saveUserState(77, { base: v1, state: { a: 2 } }), saveUserState(77, { base: v1, state: { a: 3 } })]);
+check("две одновременные записи на одной версии — одна получает конфликт", [x1, x2].filter((x) => x.ok).length === 1 && [x1, x2].some((x) => x.conflict));
+const later = await saveUserState(77, { base: dataMem.has("user:77") ? JSON.parse(dataMem.get("user:77")).updatedAt : 0, state: { a: 4, updatedAt: 1 } });
+check("версия записи не из прошлого: новее прочитанной", later.ok && later.updatedAt > Math.max(x1.updatedAt || 0, x2.updatedAt || 0));
+globalThis.__ritmVoiceQuotaStore = etagStore(new Map(), new Map());
+const quota = [];
+for (let i = 0; i < FREE_VOICE_LOGS + 1; i++) quota.push(await takeVoiceQuota(88, FREE_VOICE_LOGS));
+check(`серверный лимит: ${FREE_VOICE_LOGS} разрешено, следующий — нет`, quota.slice(0, FREE_VOICE_LOGS).every((q) => q.ok) && !quota[FREE_VOICE_LOGS].ok);
+const quotaRun = await runVoiceLog({ text: "съел банан", isPro: false, completeAi: async () => mockAi, loadRecord: async () => null, saveRecord: async () => ({ ok: true }), takeQuota: async () => ({ ok: false, used: 6 }) });
+check("лимит исчерпан на сервере — ИИ не вызывается, понятный отказ", !quotaRun.ok && quotaRun.error === "limit");
+const storageDown = await runVoiceLog({ text: "съел банан", isPro: true, completeAi: async () => mockAi, loadRecord: async () => null, saveRecord: async () => { throw new Error("blobs down"); } });
+check("хранилище недоступно — понятное сообщение, а не падение", !storageDown.ok && storageDown.status === 503);
 
 if (failed) {
   console.error(`\nПровалено проверок: ${failed}`);

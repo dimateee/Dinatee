@@ -4,10 +4,10 @@
 import { CORS_HEADERS, corsPreflight } from "../lib/telegram-auth.mjs";
 import { authVoice } from "../lib/voice-auth.mjs";
 import { completeAiText } from "../lib/ai-chat.mjs";
-import { loadUserState, saveUserState } from "../lib/voice-store.mjs";
-import { runVoiceLog, DEFAULT_TZ, calendarFields, FREE_VOICE_LOGS } from "../lib/voice-log.mjs";
+import { loadUserState, saveUserState, takeVoiceQuota } from "../lib/voice-store.mjs";
+import { runVoiceLog, DEFAULT_TZ, calendarFields, FREE_VOICE_LOGS, validTz } from "../lib/voice-log.mjs";
 import { resolvePro } from "../lib/pro-check.mjs";
-import { pushTaskReminders } from "../lib/reminder-push.mjs";
+import { pushTaskReminders, reminderTz } from "../lib/reminder-push.mjs";
 
 const envGet = (key) => globalThis.Netlify?.env?.get(key) ?? process.env[key];
 // Ссылка, которая открывает Mini App в Telegram с параметром (главное приложение бота в BotFather)
@@ -60,7 +60,8 @@ export default async (req) => {
   const { body, raw, ctype } = await readBody(req);
   const url = new URL(req.url);
   const text = pickText(body) || url.searchParams.get("text") || (body ? "" : raw);
-  const tz = (typeof body?.tz === "string" && body.tz.trim()) || url.searchParams.get("tz") || DEFAULT_TZ;
+  // Пояс из Быстрой команды бывает «MSK» или «Москва» — берём только настоящий IANA-пояс, иначе из настроек напоминаний
+  const tz = validTz(typeof body?.tz === "string" ? body.tz : "") || validTz(url.searchParams.get("tz") || "") || (await reminderTz(auth.user.id)) || DEFAULT_TZ;
   if (!String(text || "").trim()) {
     return json({
       ok: false,
@@ -80,6 +81,7 @@ export default async (req) => {
     loadRecord: () => loadUserState(auth.user.id),
     saveRecord: ({ base, state }) => saveUserState(auth.user.id, { base, state, via: `voice:${auth.via}` }),
     onTasksAdded: (payload) => pushTaskReminders(auth.user.id, payload),
+    takeQuota: () => takeVoiceQuota(auth.user.id, FREE_VOICE_LOGS),
   });
 
   if (!result.ok) return json({ ok: false, error: result.error, message: result.message }, result.status || 400);

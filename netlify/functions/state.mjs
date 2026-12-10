@@ -35,12 +35,22 @@ export default async (req) => {
   const state = body?.state;
   if (!state || typeof state !== "object" || Array.isArray(state)) return json({ error: "bad_state" }, 400);
 
-  const cur = await s.get(key, { type: "json" }).catch(() => null);
+  // Проверка версии и запись — одной условной операцией (etag): иначе параллельная запись голосом
+  // или с другого устройства проходила ту же проверку и молча терялась
+  const got = typeof s.getWithMetadata === "function"
+    ? await s.getWithMetadata(key, { type: "json" }).catch(() => null)
+    : { data: await s.get(key, { type: "json" }).catch(() => null) };
+  const cur = got?.data ?? null;
   const base = body.base == null ? null : Number(body.base);
   if (cur?.state && cur.updatedAt !== base) return json({ error: "conflict", updatedAt: cur.updatedAt }, 409);
 
   const updatedAt = Number(state.updatedAt) || Date.now();
-  await s.setJSON(key, { updatedAt, state: { ...state, updatedAt }, savedAt: Date.now(), via: auth.via });
+  const res = await s.setJSON(key, { updatedAt, state: { ...state, updatedAt }, savedAt: Date.now(), via: auth.via },
+    got?.etag ? { onlyIfMatch: got.etag } : cur ? undefined : { onlyIfNew: true });
+  if (res && res.modified === false) {
+    const now = await s.get(key, { type: "json" }).catch(() => null);
+    return json({ error: "conflict", updatedAt: now?.updatedAt ?? null }, 409);
+  }
   return json({ ok: true, updatedAt });
 };
 
