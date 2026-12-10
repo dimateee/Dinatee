@@ -28,6 +28,10 @@
 	<string>RITM использует камеру, чтобы сфотографировать еду для распознавания и отсканировать штрихкод продукта.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>RITM читает шаги, вес и тренировки из Здоровья, чтобы не вносить их вручную.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>RITM распознаёт речь, чтобы голосовой помощник понимал вопросы и команды.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>RITM использует геопозицию, чтобы показать залы, площадки и места для бега рядом с тобой.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>RITM использует микрофон для голосового помощника.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
