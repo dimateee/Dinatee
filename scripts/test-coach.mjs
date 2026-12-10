@@ -2,7 +2,7 @@
 // (включая «ожидающие» для тех, кто ещё не открывал RITM), задания на бег и силовые,
 // отчёты с GPX/TCX-треком, ИИ-программа (с подставным ИИ), общий и личный чат, права доступа.
 // Без Netlify: хранилище, авторизация, ИИ и бот подставные.
-import { handleCoach, parseStrengthAi, sanitizeRunPlan, MAX_IMAGE_CHARS } from "../netlify/lib/coach-handler.mjs";
+import { handleCoach, parseStrengthAi, sanitizeRunPlan, MAX_IMAGE_CHARS, AI_DAILY_LIMIT as AI_DAILY_LIMIT_TEST } from "../netlify/lib/coach-handler.mjs";
 import { parseGpx, parseTcx, parseTrackFile, trackSvgPath, fmtPace, parsePace, parseHr, simplifyPoints } from "../src/coachTrack.js";
 
 let failed = 0;
@@ -13,10 +13,21 @@ const check = (name, cond, detail = "") => {
 
 // Подставное хранилище Netlify Blobs
 const mem = new Map();
+// Подставное хранилище с версиями (etag) и условной записью, как у Netlify Blobs; LAG — задержка, чтобы ловить гонки
+const etags = new Map();
+let LAG = 0;
+const lag = () => (LAG ? new Promise((r) => setTimeout(r, Math.random() * LAG)) : null);
 globalThis.__ritmCoachStore = {
-  async get(key) { return mem.has(key) ? JSON.parse(mem.get(key)) : null; },
-  async setJSON(key, v) { mem.set(key, JSON.stringify(v)); },
-  async delete(key) { mem.delete(key); },
+  async get(key) { await lag(); return mem.has(key) ? JSON.parse(mem.get(key)) : null; },
+  async getWithMetadata(key) { await lag(); return mem.has(key) ? { data: JSON.parse(mem.get(key)), etag: etags.get(key), metadata: {} } : null; },
+  async setJSON(key, v, opts = {}) {
+    await lag();
+    if (opts.onlyIfNew && mem.has(key)) return { modified: false };
+    if (opts.onlyIfMatch && etags.get(key) !== opts.onlyIfMatch) return { modified: false };
+    mem.set(key, JSON.stringify(v)); const etag = `e${Math.random().toString(36).slice(2)}`; etags.set(key, etag);
+    return { modified: true, etag };
+  },
+  async delete(key) { await lag(); mem.delete(key); etags.delete(key); },
 };
 // Реестр пользователей, которые уже открывали RITM (как ritm-users)
 const known = new Map([["runner_anna", { id: 2002, firstName: "Анна" }], ["ivan_fit", { id: 3003, firstName: "Иван" }]]);
@@ -313,6 +324,67 @@ console.log("10. уведомления не роняют запросы");
 deps.notify = async () => { throw new Error("telegram down"); };
 r = await call(COACH, "chat_send", { channel: "dm", athleteId: "4004", tag: "recommendation", text: "Пётр, добавь заминку" });
 check("бот недоступен — сообщение всё равно сохранено", r.body.ok);
+
+console.log("11. одновременные действия не теряют данные");
+deps.notify = async (chatId, text) => { notified.push({ chatId, text }); };
+const NEWCOACH = { id: 5005, first_name: "Ольга", username: "coach_olga" };
+const RUNNERS = Array.from({ length: 6 }, (_, i) => ({ id: 6100 + i, first_name: `Бегун ${i}`, username: `runner_${i}` }));
+r = await call(NEWCOACH, "team_create", { name: "Гонки" });
+const raceCode = r.body.inviteLink.split("coach_")[1];
+LAG = 15;
+let rs = await Promise.all(RUNNERS.map((u) => call(u, "invite_accept", { code: raceCode })));
+let ov = (await get(NEWCOACH)).body.coach;
+check("6 вступлений по ссылке одновременно — в команде все 6", rs.every((x) => x.body.ok) && ov.athletes.length === 6, `${ov.athletes.length}`);
+rs = await Promise.all(RUNNERS.map((u, i) => call(u, "chat_send", { coachId: "5005", channel: "team", text: `Привет ${i}` })));
+r = await call(NEWCOACH, "chat_get", { channel: "team" });
+check("6 сообщений в общий чат одновременно — сохранены все", rs.every((x) => x.body.ok) && r.body.messages.length === 6, `${r.body.messages.length}`);
+rs = await Promise.all([
+  ...Array.from({ length: 8 }, (_, i) => call(NEWCOACH, "plan_save", { plan: { kind: "run", km: 5 + i, assignee: "all", title: `План ${i}` } })),
+  ...RUNNERS.map((u) => call(u, "chat_send", { coachId: "5005", channel: "dm", text: "Как дела?" })),
+]);
+ov = (await get(NEWCOACH)).body.coach;
+check("8 заданий вперемешку с сообщениями — все задания на месте", ov.plans.length === 8, `${ov.plans.length}`);
+aiAnswer = JSON.stringify({ title: "Сила", exercises: [{ name: "Присед", sets: 3, reps: "8" }] });
+const LATE = { id: 6200, first_name: "Опоздавший", username: "late_runner" };
+rs = await Promise.all([call(NEWCOACH, "ai_strength", { brief: { text: "новичок, 3 раза в неделю" } }), call(LATE, "invite_accept", { code: raceCode })]);
+ov = (await get(NEWCOACH)).body.coach;
+check("ИИ составляет программу, пока вступает человек — человек остаётся в команде", rs.every((x) => x.body.ok) && ov.athletes.some((a) => a.id === "6200") && ov.aiLeft === AI_DAILY_LIMIT_TEST - 1, `${ov.athletes.length} ${ov.aiLeft}`);
+LAG = 0;
+
+console.log("12. удаление, приглашения и права");
+r = await call(NEWCOACH, "athlete_remove", { athleteId: "6100" });
+r = await call(RUNNERS[0], "invite_accept", { code: raceCode });
+check("удалённый тренером не возвращается по старой ссылке", r.status === 409 && r.body.error === "removed_by_coach");
+known.set("runner_0", { id: 6100, firstName: "Бегун 0" });
+const before = notified.length;
+await call(NEWCOACH, "invite_username", { username: "runner_0" });
+await call(NEWCOACH, "invite_username", { username: "runner_0" });
+check("повторное приглашение не шлёт второе сообщение в бота", notified.length - before === 1, `${notified.length - before}`);
+r = await call(RUNNERS[0], "invite_accept", { coachId: "5005" });
+check("по новому личному приглашению удалённый может вернуться", r.body.ok && (await get(NEWCOACH)).body.coach.athletes.some((a) => a.id === "6100"));
+const teamEtag = etags.get("team:5005");
+r = await call(STRANGER, "invite_decline", { coachId: "5005" });
+check("посторонний «отказ» не переписывает чужую команду", r.body.ok && etags.get("team:5005") === teamEtag);
+r = await handleCoach(new Request("https://ritmru.ru/api/coach", { method: "POST", headers: { "x-test-user": encodeURIComponent(JSON.stringify(COACH)) }, body: "null" }), deps);
+check("тело запроса null — понятная ошибка, а не падение", r.status === 400);
+
+console.log("13. скриншоты отдельно от списка отчётов");
+const IMG2 = "data:image/jpeg;base64," + "A".repeat(2000);
+r = await call(RUNNERS[1], "report_submit", { coachId: "5005", report: { kind: "run", km: 5, image: IMG2 } });
+const repId = r.body.report?.id;
+check("отчёт со скриншотом сохранён, в списке только отметка hasImage", r.body.ok && r.body.report.hasImage && !("image" in r.body.report));
+check("в хранилище список отчётов без самой картинки", !mem.get("reports:5005:6101").includes("AAAA") && mem.has(`img:5005:6101:${repId}`));
+r = await call(NEWCOACH, "report_image", { athleteId: "6101", reportId: repId });
+check("тренер открывает скриншот", r.body.image === IMG2);
+r = await call(NEWCOACH, "reports_seen", { athleteId: "6101", ids: [repId] });
+ov = (await get(NEWCOACH)).body.coach;
+check("отметка «просмотрено» одним запросом", r.body.ok && ov.athletes.find((a) => a.id === "6101").unseen === 0);
+await call(RUNNERS[1], "team_leave", { coachId: "5005" });
+r = await call(NEWCOACH, "report_image", { athleteId: "6101", reportId: repId });
+check("скриншоты ушедшего спортсмена тренеру закрыты", r.status === 403);
+let lastSubmit = null;
+for (let i = 0; i < 21; i++) lastSubmit = await call(RUNNERS[2], "report_submit", { coachId: "5005", report: { kind: "run", km: 3 } });
+check("больше 20 отчётов за сутки — понятный отказ", lastSubmit.status === 429 && lastSubmit.body.error === "too_many_reports");
 
 if (failed) { console.log(`\nПровалено проверок: ${failed}`); process.exit(1); }
 console.log("\nВсе проверки режима тренера прошли.");

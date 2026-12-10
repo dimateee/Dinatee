@@ -27,7 +27,9 @@ const dateKey = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) 
 const TAGS = new Set(["message", "recommendation", "improvement"]);
 export const AI_DAILY_LIMIT = 20;
 export const MAX_IMAGE_CHARS = 450_000; // ~330 КБ JPEG в dataURL — сжатый скриншот трека
-export const MAX_TRACK_FILE_CHARS = 4_000_000;
+// Сервер разбирает присланный файл трека целиком, только если клиент не смог сам (обычно приходят точки).
+// 300 КБ хватает на обычную тренировку; больше — дорогой разбор, который может не уложиться во время функции.
+export const MAX_TRACK_FILE_CHARS = 300_000;
 
 const displayName = (u) => u.first_name || u.firstName || (u.username ? `@${u.username}` : "Спортсмен");
 export const botName = () => String(env("BOT_USERNAME") || "ritmrubot").replace(/^@/, "").trim();
@@ -162,7 +164,7 @@ export function sanitizeReport(r, plan) {
   return { report: out };
 }
 // Отчёт без картинки — для списков (картинку отдельно подгружает report_image)
-const lightReport = (r) => { const { image, ...rest } = r; return { ...rest, hasImage: !!image }; };
+const lightReport = (r) => { const { image, ...rest } = r; return { ...rest, hasImage: !!image || !!r.hasImage }; };
 
 // ===== ИИ: силовая программа по описанию тренера =====
 export const STRENGTH_PROMPT = `Ты — опытный тренер по силовой подготовке в приложении RITM. Тренер описал спортсмена и задачу. Составь силовую программу и верни СТРОГО один JSON-объект без markdown и текста вокруг:
@@ -203,14 +205,18 @@ async function overview(me) {
   const team = await S.getTeam(me.id);
   let coach = null;
   if (team) {
-    const perAthlete = await Promise.all(team.athletes.map(async (a) => ({ a, reps: await S.getReports(team.coachId, a.id) })));
+    const [perAthlete, chatMeta, aiUsed] = await Promise.all([
+      Promise.all((team.athletes || []).map(async (a) => ({ a, reps: await S.getReports(team.coachId, a.id) }))),
+      S.getChatMeta(team.coachId, team),
+      S.aiUsedToday(team.coachId, today()),
+    ]);
     const athletes = perAthlete.map(({ a, reps }) => ({ ...a, reportsCount: reps.length, unseen: reps.filter((r) => !r.coachSeen).length, lastReportAt: reps.length ? reps[reps.length - 1].at : 0 }));
     const recent = perAthlete.flatMap(({ a, reps }) => reps.slice(-20).map((r) => ({ ...lightReport(r), athleteId: a.id })))
       .sort((x, y) => y.at - x.at).slice(0, 40);
     coach = {
       coachId: team.coachId, name: team.name, inviteCode: team.inviteCode, inviteLink: inviteLink(team.inviteCode),
-      athletes, invited: team.invited, plans: team.plans.map(planFor), reports: recent, chatMeta: team.chatMeta,
-      aiLeft: Math.max(0, AI_DAILY_LIMIT - (team.ai?.date === today() ? team.ai.count : 0)),
+      athletes, invited: team.invited || [], plans: (team.plans || []).map(planFor), reports: recent, chatMeta,
+      aiLeft: Math.max(0, AI_DAILY_LIMIT - aiUsed),
     };
   }
   const a = await S.getAthlete(me.id);
@@ -218,13 +224,13 @@ async function overview(me) {
   for (const coachId of a.teams) {
     const t = await S.getTeam(coachId);
     if (!t || !t.athletes.some((x) => x.id === sid(me.id))) continue;
-    const reps = await S.getReports(coachId, me.id);
+    const [reps, meta] = await Promise.all([S.getReports(coachId, me.id), S.getChatMeta(coachId, t)]);
     teams.push({
       coachId, name: t.name, coachName: t.coachName, coachUsername: t.coachUsername,
-      plans: t.plans.filter((p) => p.assignee === "all" || p.assignee === sid(me.id)).map(planFor),
+      plans: (t.plans || []).filter((p) => p.assignee === "all" || p.assignee === sid(me.id)).map(planFor),
       reports: reps.slice(-30).map(lightReport).reverse(),
       members: t.athletes.length,
-      chatMeta: { team: t.chatMeta?.team || 0, dm: t.chatMeta?.dm?.[sid(me.id)] || 0 },
+      chatMeta: { team: meta?.team || 0, dm: meta?.dm?.[sid(me.id)] || 0 },
     });
   }
   const invites = [];
@@ -234,7 +240,8 @@ async function overview(me) {
   }
   return { ok: true, me: { id: sid(me.id), name: displayName(me), username: me.username || "" }, coach, athlete: { teams, invites } };
 }
-const today = () => new Date().toISOString().slice(0, 10);
+// Сутки — по Москве: лимит ИИ сбрасывается в полночь по Москве, а не в 03:00 (полночь UTC)
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Moscow" }).format(new Date());
 
 // ===== Уведомления от бота (по желанию; без BOT_TOKEN или если человек не запускал бота — молча пропускаем) =====
 async function notify(deps, chatId, text) {
@@ -244,6 +251,16 @@ async function notify(deps, chatId, text) {
 
 // ===== Обработчик =====
 export async function handleCoach(req, deps = {}) {
+  try {
+    return await handle(req, deps);
+  } catch (e) {
+    // Хранилище долго занято параллельными записями — просим повторить, а не падаем с 500
+    if (e?.code === "busy") return json({ error: "busy" }, 503);
+    throw e;
+  }
+}
+
+async function handle(req, deps) {
   if (req.method === "OPTIONS") return corsPreflight();
   const auth = deps.auth ? await deps.auth(req) : { ok: false, code: "auth_required", status: 401 };
   if (!auth.ok) return json({ error: auth.code }, auth.status || 401);
@@ -255,17 +272,15 @@ export async function handleCoach(req, deps = {}) {
   if (req.method === "GET") return json(await overview(me));
   if (req.method !== "POST") return json({ error: "method" }, 405);
 
-  const body = await req.json().catch(() => ({}));
+  const parsed = await req.json().catch(() => null);
+  const body = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
   const action = String(body.action || "");
-  const ownTeam = async () => {
-    const t = await S.getTeam(me.id);
-    return t;
-  };
+  const ownTeam = () => S.getTeam(me.id);
   const memberTeam = async (coachId) => {
     const t = await S.getTeam(coachId);
     if (!t) return null;
     if (t.coachId === me.id) return { team: t, role: "coach" };
-    if (t.athletes.some((x) => x.id === me.id)) return { team: t, role: "athlete" };
+    if ((t.athletes || []).some((x) => x.id === me.id)) return { team: t, role: "athlete" };
     return null;
   };
 
@@ -275,18 +290,15 @@ export async function handleCoach(req, deps = {}) {
       return json({ ok: true, coachId: t.coachId, inviteLink: inviteLink(t.inviteCode) });
     }
     case "team_update": {
-      const t = await ownTeam();
-      if (!t) return json({ error: "not_coach" }, 403);
-      if (body.name != null) t.name = str(body.name, 60) || t.name;
-      await S.saveTeam(t);
+      const r = await S.updateTeam(me.id, (t) => { if (body.name == null) return false; t.name = str(body.name, 60) || t.name; });
+      if (!r.value) return json({ error: "not_coach" }, 403);
       return json({ ok: true });
     }
     case "invite_regen": {
-      const t = await ownTeam();
-      if (!t) return json({ error: "not_coach" }, 403);
-      await S.setNewInviteCode(t);
-      await S.saveTeam(t);
-      return json({ ok: true, inviteCode: t.inviteCode, inviteLink: inviteLink(t.inviteCode) });
+      if (!(await ownTeam())) return json({ error: "not_coach" }, 403);
+      const code = await S.regenInviteCode(me.id);
+      if (!code) return json({ error: "not_coach" }, 403);
+      return json({ ok: true, inviteCode: code, inviteLink: inviteLink(code) });
     }
     case "invite_username": {
       const t = await ownTeam();
@@ -297,37 +309,45 @@ export async function handleCoach(req, deps = {}) {
       if (t.athletes.some((x) => S.normUsername(x.username) === un)) return json({ error: "already_member" }, 409);
       const known = deps.findUser ? await deps.findUser(un).catch(() => null) : null;
       if (known?.id && sid(known.id) === me.id) return json({ error: "self" }, 409);
-      t.invited = t.invited.filter((x) => S.normUsername(x.username) !== un);
+      if (known?.id && t.athletes.some((x) => x.id === sid(known.id))) return json({ error: "already_member" }, 409);
+      let error = null;
+      // Личное приглашение снимает прежнее удаление: тренер сам позвал человека обратно
+      await S.updateTeam(t.coachId, (team) => {
+        error = null;
+        const others = team.invited.filter((x) => S.normUsername(x.username) !== un);
+        if (others.length >= S.MAX_INVITED) { error = "too_many_invites"; return false; }
+        team.invited = [...others, known?.id
+          ? { username: un, id: sid(known.id), firstName: str(known.firstName, 80), status: "sent", at: Date.now() }
+          : { username: un, id: null, status: "pending_user", at: Date.now() }];
+        if (known?.id) team.banned = team.banned.filter((x) => x !== sid(known.id));
+      });
+      if (error) return json({ error }, 409);
       if (known?.id) {
-        if (t.athletes.some((x) => x.id === sid(known.id))) return json({ error: "already_member" }, 409);
-        await S.addInvite(known.id, t.coachId, "username");
-        t.invited.push({ username: un, id: sid(known.id), firstName: str(known.firstName, 80), status: "sent", at: Date.now() });
-        await S.saveTeam(t);
-        await notify(deps, known.id, `🏃 ${displayName(me)} приглашает тебя в команду «${t.name}» в RITM. Открой «Тренер», чтобы принять приглашение.`);
+        const added = await S.addInvite(known.id, t.coachId, "username");
+        // В бота пишем только о новом приглашении — повторное нажатие не должно слать сообщения снова
+        if (added.ok && added.added) await notify(deps, known.id, `🏃 ${displayName(me)} приглашает тебя в команду «${t.name}» в RITM. Открой «Тренер», чтобы принять приглашение.`);
         return json({ ok: true, status: "sent" });
       }
       await S.addPendingUsername(un, t.coachId);
-      t.invited.push({ username: un, id: null, status: "pending_user", at: Date.now() });
-      await S.saveTeam(t);
       return json({ ok: true, status: "pending_user" });
     }
     case "invite_cancel": {
-      const t = await ownTeam();
-      if (!t) return json({ error: "not_coach" }, 403);
       const un = S.normUsername(body.username);
-      const inv = t.invited.find((x) => (un && S.normUsername(x.username) === un) || (body.athleteId && x.id === sid(body.athleteId)));
-      if (inv) {
-        t.invited = t.invited.filter((x) => x !== inv);
-        await S.saveTeam(t);
-        if (inv.username) await S.removePendingUsername(inv.username, t.coachId);
-        if (inv.id) { const a = await S.getAthlete(inv.id); a.invites = a.invites.filter((x) => x.coachId !== t.coachId); await S.saveAthlete(inv.id, a); }
-      }
+      let inv = null;
+      const r = await S.updateTeam(me.id, (team) => {
+        inv = team.invited.find((x) => (un && S.normUsername(x.username) === un) || (body.athleteId && x.id === sid(body.athleteId))) || null;
+        if (!inv) return false;
+        team.invited = team.invited.filter((x) => x !== inv);
+      });
+      if (!r.value) return json({ error: "not_coach" }, 403);
+      if (inv?.username) await S.removePendingUsername(inv.username, me.id);
+      if (inv?.id) await S.removeInvite(inv.id, me.id);
       return json({ ok: true });
     }
     case "athlete_remove": {
-      const t = await ownTeam();
-      if (!t) return json({ error: "not_coach" }, 403);
-      await S.removeFromTeam(t.coachId, body.athleteId);
+      if (!(await ownTeam())) return json({ error: "not_coach" }, 403);
+      // Удалённый тренером человек не сможет снова войти по старой ссылке — только по новому личному приглашению
+      await S.removeFromTeam(me.id, sid(body.athleteId), { ban: true });
       return json({ ok: true });
     }
     case "invite_info": {
@@ -338,24 +358,28 @@ export async function handleCoach(req, deps = {}) {
     }
     case "invite_accept": {
       let coachId = null;
+      let via = "invite";
       if (body.code) {
         const inv = await S.getInvite(body.code);
         const t = inv ? await S.getTeam(inv.coachId) : null;
         if (!t || t.inviteCode !== String(body.code).toLowerCase()) return json({ error: "invite_not_found" }, 404);
         coachId = t.coachId;
+        // Есть личное приглашение от этого тренера — оно сильнее удаления; иначе это вход по общей ссылке
+        const a = await S.getAthlete(me.id);
+        via = a.invites.some((x) => x.coachId === coachId) ? "invite" : "link";
       } else {
         const a = await S.getAthlete(me.id);
         if (!a.invites.some((x) => x.coachId === sid(body.coachId))) return json({ error: "invite_not_found" }, 404);
         coachId = sid(body.coachId);
       }
       if (coachId === me.id) return json({ error: "self" }, 409);
-      const r = await S.joinTeam(coachId, meInfo);
-      if (!r.ok) return json({ error: r.code }, 409);
+      const r = await S.joinTeam(coachId, meInfo, via);
+      if (!r.ok) return json({ error: r.code }, r.code === "team_not_found" ? 404 : 409);
       await notify(deps, coachId, `✅ ${displayName(me)} присоединился к команде «${r.team.name}» в RITM.`);
       return json({ ok: true, coachId });
     }
     case "invite_decline": {
-      await S.declineInvite(me.id, body.coachId);
+      await S.declineInvite(me.id, sid(body.coachId));
       return json({ ok: true });
     }
     case "team_leave": {
@@ -365,22 +389,25 @@ export async function handleCoach(req, deps = {}) {
       return json({ ok: true });
     }
     case "plan_save": {
-      const t = await ownTeam();
-      if (!t) return json({ error: "not_coach" }, 403);
-      const p = body.plan || {};
-      const res = p.kind === "strength" ? sanitizeStrengthPlan(p, t) : sanitizeRunPlan(p, t);
-      if (res.error) return json({ error: res.error }, 400);
-      const existing = p.id ? t.plans.find((x) => x.id === p.id) : null;
-      let plan;
-      if (existing) { Object.assign(existing, res.plan, { updatedAt: Date.now() }); plan = existing; }
-      else {
-        if (t.plans.length >= S.MAX_PLANS) return json({ error: "too_many_plans" }, 409);
+      const p = body.plan && typeof body.plan === "object" ? body.plan : {};
+      let error = null;
+      let plan = null;
+      let isNew = false;
+      const r = await S.updateTeam(me.id, (t) => {
+        error = null; plan = null; isNew = false;
+        const res = p.kind === "strength" ? sanitizeStrengthPlan(p, t) : sanitizeRunPlan(p, t);
+        if (res.error) { error = res.error; return false; }
+        const existing = p.id ? t.plans.find((x) => x.id === p.id) : null;
+        if (existing) { Object.assign(existing, res.plan, { updatedAt: Date.now() }); plan = existing; return; }
+        if (t.plans.length >= S.MAX_PLANS) { error = "too_many_plans"; return false; }
         plan = { id: S.newId(res.plan.kind === "run" ? "r" : "s"), ...res.plan, createdAt: Date.now() };
         t.plans.push(plan);
-      }
-      await S.saveTeam(t);
-      if (!existing) {
-        const who = plan.assignee === "all" ? t.athletes.map((a) => a.id) : [plan.assignee];
+        isNew = true;
+      });
+      if (!r.value) return json({ error: "not_coach" }, 403);
+      if (error) return json({ error }, error === "too_many_plans" ? 409 : 400);
+      if (isNew) {
+        const who = plan.assignee === "all" ? r.value.athletes.map((a) => a.id) : [plan.assignee];
         const what = plan.kind === "run"
           ? `🏃 Новое задание на бег: ${plan.title}${plan.perWeek ? `, ${plan.perWeek}× в неделю` : ""}`
           : `🏋️ Новая силовая программа: ${plan.title}`;
@@ -389,44 +416,46 @@ export async function handleCoach(req, deps = {}) {
       return json({ ok: true, plan });
     }
     case "plan_delete": {
-      const t = await ownTeam();
-      if (!t) return json({ error: "not_coach" }, 403);
-      t.plans = t.plans.filter((x) => x.id !== body.planId);
-      await S.saveTeam(t);
+      const r = await S.updateTeam(me.id, (t) => {
+        if (!t.plans.some((x) => x.id === body.planId)) return false;
+        t.plans = t.plans.filter((x) => x.id !== body.planId);
+      });
+      if (!r.value) return json({ error: "not_coach" }, 403);
       return json({ ok: true });
     }
     case "ai_strength": {
       const t = await ownTeam();
       if (!t) return json({ error: "not_coach" }, 403);
-      const brief = body.brief || {};
+      const brief = body.brief && typeof body.brief === "object" ? body.brief : {};
       if (str(brief.text, 2000).length < 5) return json({ error: "brief_empty" }, 400);
       const d = today();
-      if (t.ai?.date !== d) t.ai = { date: d, count: 0 };
-      if (t.ai.count >= AI_DAILY_LIMIT) return json({ error: "ai_limit" }, 429);
+      if ((await S.aiUsedToday(t.coachId, d)) >= AI_DAILY_LIMIT) return json({ error: "ai_limit" }, 429);
       if (!deps.completeAi) return json({ error: "ai_unavailable" }, 503);
       let text;
       try { text = await deps.completeAi(buildStrengthPrompt(brief)); }
       catch (e) { return json({ error: e?.code === "rate" ? "ai_busy" : "ai_unavailable" }, 502); }
       const program = parseStrengthAi(text, brief);
       if (!program) return json({ error: "ai_bad_answer" }, 502);
-      t.ai.count++;
-      await S.saveTeam(t);
-      return json({ ok: true, program, aiLeft: AI_DAILY_LIMIT - t.ai.count });
+      // Счётчик — отдельный ключ: пока ИИ думал, команда могла измениться, и её мы не переписываем
+      const used = await S.bumpAi(t.coachId, d);
+      return json({ ok: true, program, aiLeft: Math.max(0, AI_DAILY_LIMIT - used) });
     }
     case "report_submit": {
       const m = await memberTeam(body.coachId);
       if (!m || m.role !== "athlete") return json({ error: "not_member" }, 403);
       const plan = body.planId ? m.team.plans.find((p) => p.id === body.planId) : null;
       if (body.planId && (!plan || (plan.assignee !== "all" && plan.assignee !== me.id))) return json({ error: "plan_not_found" }, 404);
-      const res = sanitizeReport(body.report || {}, plan);
+      const res = sanitizeReport(body.report && typeof body.report === "object" ? body.report : {}, plan);
       if (res.error) return json({ error: res.error }, 400);
-      const report = { id: S.newId("rep"), planId: plan?.id || null, planTitle: plan?.title || "", ...res.report, at: Date.now(), coachSeen: false };
-      await S.addReport(m.team.coachId, me.id, report);
+      const { image, ...fields } = res.report;
+      const report = { id: S.newId("rep"), planId: plan?.id || null, planTitle: plan?.title || "", ...fields, at: Date.now(), coachSeen: false };
+      const saved = await S.addReport(m.team.coachId, me.id, report, image || null);
+      if (!saved.ok) return json({ error: saved.code }, 429);
       const what = report.kind === "run"
         ? `🏃 ${displayName(me)} отправил отчёт по бегу${report.km ? `: ${String(report.km).replace(".", ",")} км` : ""}${report.track?.type && report.track.type !== "image" ? " с треком" : ""}`
         : `🏋️ ${displayName(me)} ${report.done ? "выполнил" : "отметил"} силовую «${report.planTitle || "тренировка"}»`;
       await notify(deps, m.team.coachId, `${what}.`);
-      return json({ ok: true, report: lightReport(report) });
+      return json({ ok: true, report: lightReport(saved.report) });
     }
     case "reports_list": {
       const m = await memberTeam(body.coachId || me.id);
@@ -440,14 +469,16 @@ export async function handleCoach(req, deps = {}) {
       const m = await memberTeam(body.coachId || me.id);
       if (!m) return json({ error: "not_member" }, 403);
       const athleteId = m.role === "coach" ? sid(body.athleteId) : me.id;
-      const rep = (await S.getReports(m.team.coachId, athleteId)).find((r) => r.id === body.reportId);
-      if (!rep) return json({ error: "report_not_found" }, 404);
-      return json({ ok: true, image: rep.image || null });
+      if (m.role === "coach" && !m.team.athletes.some((x) => x.id === athleteId)) return json({ error: "not_member" }, 403);
+      const image = await S.getReportImage(m.team.coachId, athleteId, String(body.reportId || ""));
+      if (image === undefined) return json({ error: "report_not_found" }, 404);
+      return json({ ok: true, image: image || null });
     }
-    case "report_seen": {
-      const t = await ownTeam();
-      if (!t) return json({ error: "not_coach" }, 403);
-      await S.updateReport(t.coachId, sid(body.athleteId), body.reportId, { coachSeen: true });
+    case "report_seen":
+    case "reports_seen": {
+      if (!(await ownTeam())) return json({ error: "not_coach" }, 403);
+      const ids = Array.isArray(body.ids) ? body.ids.slice(0, 200).map(String) : body.reportId ? [String(body.reportId)] : [];
+      if (ids.length) await S.markReportsSeen(me.id, sid(body.athleteId), ids);
       return json({ ok: true });
     }
     case "chat_get":
@@ -469,10 +500,7 @@ export async function handleCoach(req, deps = {}) {
       const tag = TAGS.has(body.tag) ? body.tag : "message";
       const msg = { id: S.newId("m"), from: me.id, fromName: displayName(me), fromUsername: me.username || "", role: m.role, text, tag, at: Date.now() };
       await S.addMessage(m.team.coachId, channel, athleteId, msg);
-      const t = await S.getTeam(m.team.coachId);
-      t.chatMeta = t.chatMeta || { team: 0, dm: {} };
-      if (channel === "team") t.chatMeta.team = msg.at; else { t.chatMeta.dm = t.chatMeta.dm || {}; t.chatMeta.dm[athleteId] = msg.at; }
-      await S.saveTeam(t);
+      await S.touchChatMeta(m.team.coachId, channel, athleteId, msg.at);
       const label = tag === "recommendation" ? "💡 Рекомендация" : tag === "improvement" ? "🛠 Предложение" : "💬 Сообщение";
       if (channel === "dm") {
         const to = m.role === "coach" ? athleteId : m.team.coachId;

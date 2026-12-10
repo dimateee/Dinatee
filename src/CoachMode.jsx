@@ -42,7 +42,21 @@ const ERRORS = {
   plan_not_found: "Задание не найдено — возможно, тренер его удалил.",
   auth_required: "Нужно войти через Telegram.",
   session_invalid: "Сессия устарела — войди заново.",
+  telegram_expired: "Сессия Telegram устарела — закрой RITM и открой заново из бота.",
+  removed_by_coach: "Тренер удалил тебя из команды. Попроси у него новое личное приглашение.",
+  too_many_invites: "Слишком много неотвеченных приглашений — отмени старые.",
+  too_many_reports: "Слишком много отчётов за сутки. Завтра можно снова.",
+  team_not_found: "Команда не найдена — возможно, тренер её удалил.",
+  busy: "Сервер занят — попробуй ещё раз через пару секунд.",
 };
+// Дата по часам телефона (а не UTC): пробежка в 00:30 по Москве — это уже сегодня, а не вчера
+const localDate = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+// Отметить отчёты просмотренными: один запрос на спортсмена, сколько бы отчётов ни было
+function markSeen(api, reports) {
+  const byAthlete = {};
+  for (const r of reports || []) if (!r.coachSeen && r.athleteId) (byAthlete[r.athleteId] = byAthlete[r.athleteId] || []).push(r.id);
+  for (const [athleteId, ids] of Object.entries(byAthlete)) api.act("reports_seen", { athleteId, ids }).catch(() => {});
+}
 const errText = (e) => ERRORS[e?.message] || (e?.message === "Failed to fetch" ? "Нет связи с сервером." : "Что-то пошло не так. Попробуй ещё раз.");
 
 const TAGS = [
@@ -298,17 +312,21 @@ function ChatPanel({ T, kit, api, coachId, channel, athleteId, meId, title, canT
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState("");
   const lastAt = useRef(0);
+  const gen = useRef(0);
   const bottom = useRef(null);
   const load = async (full) => {
+    const my = gen.current;
     try {
       const r = await api.act("chat_get", { coachId, channel, athleteId, since: full ? 0 : lastAt.current });
+      if (my !== gen.current) return; // пока шёл запрос, открыли другой чат — этот ответ уже не нужен
       if (full) setMessages(r.messages); else if (r.messages.length) setMessages((m) => [...(m || []), ...r.messages.filter((x) => !(m || []).some((y) => y.id === x.id))]);
-      if (r.messages.length) lastAt.current = r.messages[r.messages.length - 1].at;
+      if (r.messages.length) lastAt.current = Math.max(lastAt.current, r.messages[r.messages.length - 1].at);
       setErr("");
-    } catch (e) { setErr(errText(e)); if (full) setMessages([]); }
+    } catch (e) { if (my !== gen.current) return; setErr(errText(e)); if (full) setMessages([]); }
   };
   useEffect(() => {
-    lastAt.current = 0; setMessages(null); load(true);
+    gen.current++;
+    lastAt.current = 0; setMessages(null); setText(""); setTag("message"); setErr(""); load(true);
     const t = setInterval(() => { if (document.visibilityState === "visible") load(false); }, POLL_MS);
     return () => clearInterval(t);
   }, [coachId, channel, athleteId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -318,8 +336,8 @@ function ChatPanel({ T, kit, api, coachId, channel, athleteId, meId, title, canT
     setSending(true);
     try {
       const r = await api.act("chat_send", { coachId, channel, athleteId, text, tag });
-      setMessages((m) => [...(m || []), r.message]);
-      lastAt.current = r.message.at;
+      // lastAt не двигаем: сообщения собеседника, пришедшие до нашего, подтянет следующий опрос
+      setMessages((m) => (m || []).some((y) => y.id === r.message.id) ? m : [...(m || []), r.message]);
       setText(""); setTag("message"); kit.haptic?.();
     } catch (e) { setErr(errText(e)); }
     setSending(false);
@@ -392,13 +410,16 @@ function TeamSection({ T, kit, api, coach, reload, openDm }) {
     const text = `Присоединяйся к моей команде «${coach.name}» в RITM — там задания на бег, силовые и наш чат.`;
     kit.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(coach.inviteLink)}&text=${encodeURIComponent(text)}`);
   };
+  const inviting = useRef(false);
   const invite = async () => {
-    if (!username.trim()) return;
+    if (!username.trim() || inviting.current) return;
+    inviting.current = true;
     try {
       const r = await api.act("invite_username", { username });
       say(r.status === "sent" ? "Приглашение отправлено — оно уже ждёт в RITM." : "Этот человек ещё не открывал RITM. Приглашение появится у него при первом входе.");
       setUsername(""); reload();
     } catch (e) { say(errText(e), true); }
+    inviting.current = false;
   };
   const regen = async () => { try { await api.act("invite_regen"); say("Новая ссылка готова, старая больше не работает."); reload(); } catch (e) { say(errText(e), true); } };
   const saveName = async () => { try { await api.act("team_update", { name }); setEditName(false); reload(); } catch (e) { say(errText(e), true); } };
@@ -505,13 +526,16 @@ function CoachRunSection({ T, kit, api, coach, reload }) {
   const reports = coach.reports.filter((r) => r.kind === "run" && (filter === "all" || r.athleteId === filter));
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
   const edit = (p) => setForm({ ...EMPTY_RUN, ...p, km: p.km ?? "", pace: p.paceSec ? fmtPace(p.paceSec) : "", hr: p.hr ? fmtHr(p.hr) : "", perWeek: p.perWeek ?? "", startDate: p.startDate || "", endDate: p.endDate || "" });
+  const saving = useRef(false);
   const save = async () => {
+    if (saving.current) return;
     if (form.pace && !parsePace(form.pace)) { setMsg(["Темп — в формате мин:сек, например 5:30.", true]); return; }
+    saving.current = true;
     try { await api.act("plan_save", { plan: form }); setForm(null); setMsg(["Задание назначено ✅", false]); reload(); kit.haptic?.(); }
     catch (e) { setMsg([errText(e), true]); }
+    saving.current = false;
   };
-  const seen = (r) => { if (!r.coachSeen) api.act("report_seen", { athleteId: r.athleteId, reportId: r.id }).catch(() => {}); };
-  useEffect(() => { reports.slice(0, 5).forEach(seen); }, [reports.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { markSeen(api, reports); }, [reports.length]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div>
       {!form && <div className="mt-2"><kit.Primary T={T} onClick={() => setForm({ ...EMPTY_RUN })}><Plus size={17} /> Новое задание на бег</kit.Primary></div>}
@@ -618,10 +642,16 @@ function CoachStrengthSection({ T, kit, api, coach, reload }) {
     } catch (e) { setMsg([errText(e), true]); }
     setBusy(false);
   };
+  const saving = useRef(false);
   const save = async () => {
+    if (saving.current) return;
+    saving.current = true;
     try { await api.act("plan_save", { plan: form }); setForm(null); setMode(null); setMsg(["Силовая назначена ✅", false]); reload(); kit.haptic?.(); }
     catch (e) { setMsg([errText(e), true]); }
+    saving.current = false;
   };
+  // Отчёты по силовым тоже отмечаем просмотренными — иначе значок «новое» не гас никогда
+  useEffect(() => { markSeen(api, reports); }, [reports.length]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div>
       {!mode && !form && (
@@ -751,7 +781,7 @@ function RunReportForm({ T, kit, api, coachId, plan, onDone, onCancel }) {
   const onFile = async (file) => {
     if (!file) return;
     setMsg(["", false]);
-    if (file.size > 4_000_000) { setMsg(["Файл трека больше 4 МБ.", true]); return; }
+    if (file.size > 25_000_000) { setMsg(["Файл трека больше 25 МБ — выгрузи тренировку без лишних данных.", true]); return; }
     const parsed = parseTrackFile(file.name, await file.text());
     if (!parsed.ok) { setMsg(["Не получилось прочитать трек. Нужен файл .gpx или .tcx (экспорт из Strava, Garmin, Coros, Polar…).", true]); return; }
     setTrack({ ...parsed, type: parsed.source, name: file.name });
@@ -766,11 +796,12 @@ function RunReportForm({ T, kit, api, coachId, plan, onDone, onCancel }) {
     try { setImage(await compressImage(file)); setMsg(["", false]); } catch (e) { setMsg(["Не получилось подготовить картинку.", true]); }
   };
   const send = async () => {
+    if (busy) return;
     setBusy(true); setMsg(["", false]);
     const trackPayload = track ? { type: track.type, name: track.name, distanceKm: track.distanceKm, durationSec: track.durationSec, paceSecPerKm: track.paceSecPerKm, avgHr: track.avgHr, maxHr: track.maxHr, startedAt: track.startedAt, points: track.points }
       : link.trim() ? { type: "link", url: link.trim() } : null;
     try {
-      await api.act("report_submit", { coachId, planId: plan?.id, report: { km, pace, hr, durationSec: duration, comment, track: trackPayload, image: image || undefined, date: new Date().toISOString().slice(0, 10) } });
+      await api.act("report_submit", { coachId, planId: plan?.id, report: { km, pace, hr, durationSec: duration, comment, track: trackPayload, image: image || undefined, date: localDate() } });
       kit.haptic?.(); onDone();
     } catch (e) { setMsg([errText(e), true]); }
     setBusy(false);
@@ -781,7 +812,7 @@ function RunReportForm({ T, kit, api, coachId, plan, onDone, onCancel }) {
         <div className="font-semibold" style={{ fontSize: 16 }}>Отчёт и трек</div>
         <button onClick={onCancel} aria-label="Закрыть" className="rounded-full p-1.5 ritm-press ritm-hover"><X size={16} /></button>
       </div>
-      <input ref={fileRef} type="file" accept=".gpx,.tcx,application/gpx+xml,application/vnd.garmin.tcx+xml,application/xml,text/xml" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
+      <input ref={fileRef} type="file" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
       <input ref={imgRef} type="file" accept="image/*" className="hidden" onChange={(e) => onImage(e.target.files?.[0])} />
       <div className="grid grid-cols-2 gap-2">
         <button onClick={() => fileRef.current?.click()} className="rounded-2xl p-3 text-left ritm-press ritm-hover" style={{ background: track ? `${T.a}1A` : "rgba(255,255,255,0.04)", border: `1px solid ${track ? `${T.a}66` : T.line}` }}>
@@ -823,11 +854,15 @@ function StrengthPlanCard({ T, kit, api, coachId, plan, lastReport, onDone }) {
   const [comment, setComment] = useState("");
   const [msg, setMsg] = useState(["", false]);
   const toggle = (i) => setChecks((c) => c.map((v, j) => (j === i ? !v : v)));
+  const sending = useRef(false);
   const send = async () => {
+    if (sending.current) return;
+    sending.current = true;
     try {
-      await api.act("report_submit", { coachId, planId: plan.id, report: { done: checks.every(Boolean) || checks.every((x) => !x), exercisesDone: checks.some(Boolean) ? checks : plan.exercises.map(() => true), rpe, comment } });
+      await api.act("report_submit", { coachId, planId: plan.id, report: { done: checks.every(Boolean) || checks.every((x) => !x), exercisesDone: checks.some(Boolean) ? checks : plan.exercises.map(() => true), rpe, comment, date: localDate() } });
       setOpen(false); setMsg(["Отмечено ✅ Тренер увидит отчёт.", false]); kit.haptic?.(); onDone();
     } catch (e) { setMsg([errText(e), true]); }
+    sending.current = false;
   };
   return (
     <kit.Card T={T}>
