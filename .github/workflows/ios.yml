@@ -19,10 +19,15 @@ on:
       - "vite.config.js"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS-машина GitHub (если очередь на одну перегружена — попробуй другую: macos-15, macos-15-intel, macos-26)"
+        default: macos-15
+        required: false
 
 jobs:
   ios:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

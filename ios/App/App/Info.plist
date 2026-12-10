@@ -32,6 +32,10 @@
 	<string>RITM распознаёт речь, чтобы голосовой помощник понимал вопросы и команды.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>RITM использует геопозицию, чтобы показать залы, площадки и места для бега рядом с тобой.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>RITM сохраняет в Фото карточки с результатами, которыми ты делишься.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>RITM не записывает данные в Здоровье — только читает шаги и вес, если ты разрешишь.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>RITM использует микрофон для голосового помощника.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
