@@ -7,7 +7,7 @@ import {
   Flag, ListFilter, AlignLeft, ChevronDown, Tag,
   TrendingUp, Award, Library, Medal, LayoutGrid, Target, Ban, RefreshCcw, NotebookPen, Feather, Share2, Ruler, ShoppingCart, Heart, MoreHorizontal,
   LayoutDashboard, ChevronUp, EyeOff, Eye, Sunrise, Coffee,
-  Users, UserPlus, BarChart3,
+  Users, UserPlus, BarChart3, ClipboardList,
   LogIn, LogOut, Smartphone, Share, Monitor, UserRound, Cloud, SquarePlus,
   ShoppingBasket, MapPin, Pill, LocateFixed, Route, Wallet, ExternalLink, Phone, Globe, ShieldAlert, Search, Trees, Shuffle, Pencil, Undo2,
 } from "lucide-react";
@@ -22,10 +22,12 @@ import {
 } from "./web.js";
 import {
   RUB_PRICE, YEAR_SAVINGS_PCT, PRO_COMPARISON_ROWS,
-  FREE_SCANS, FREE_HABITS, FREE_WORKOUTS, FREE_HISTORY, FREE_ASSISTANT,
+  FREE_SCANS, FREE_HABITS, FREE_WORKOUTS, FREE_HISTORY, FREE_ASSISTANT, FREE_VOICE_LOGS,
 } from "./plans.js";
 import { CountUp, observeReveal } from "./motion.jsx";
+import CoachMode from "./CoachMode.jsx";
 import { goal, goalOnce } from "./analytics.js";
+import { speechErrorMessage } from "./voiceAssistant.js";
 import { STORES, BASKET_PRODUCTS, BASKET_MODES, BASKET_PRICES_NOTE, storeById, buildBasket, amountLabel, weightHint, storeSiteUrl, productSearchUrl } from "./basket.js";
 import {
   NEAR_RADII, readSavedLocation, saveLocation, getLocation, openLocationSettings, distLabel, walkLabel, kmLabel,
@@ -329,6 +331,10 @@ const BODY = "'Onest', system-ui, -apple-system, 'Segoe UI', sans-serif";
 /* ============ Даты ============ */
 const pad = (n) => String(n).padStart(2, "0");
 // Время задачи: одно значение ("17:00") или диапазон ("17:00–18:00"), если задан конец
+// Встречи и задачи со временем (в том числе голосом — netlify/lib/voice-log.mjs) в Календаре RITM
+const EVENT_COLOR = "#7CC4FF";
+const JOURNAL_COLOR = "#FFD166";
+const isTimedEvent = (t) => !!(t && t.event);
 const taskTimeLabel = (t) => (t?.time ? `${t.time}${t.timeEnd ? `–${t.timeEnd}` : ""}` : "");
 const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const wdOf = (d) => (d.getDay() + 6) % 7;
@@ -465,7 +471,7 @@ function ListsManagerSheet({ T, lists, onClose, onAdd, onDelete }) {
 
 // Единая карточка задачи: заголовок в первой строке, время/повтор/список — во второй, компактнее на узких экранах
 function TaskRow({ T, item, list, onToggle, onEdit }) {
-  const hasMeta = !!(item.time || item.kind === "daily" || list);
+  const hasMeta = !!(item.time || item.kind === "daily" || list || item.event);
   return (
     <Card T={T} style={{ padding: "12px 16px" }}>
       <div className="flex items-center gap-3">
@@ -478,6 +484,9 @@ function TaskRow({ T, item, list, onToggle, onEdit }) {
         <div className="flex items-center gap-2 flex-wrap mt-2" style={{ paddingLeft: 38 }}>
           {item.time && <span style={{ fontSize: 12, color: T.a, fontWeight: 700, flexShrink: 0 }}>{taskTimeLabel(item)}</span>}
           {item.kind === "daily" && <Repeat size={13} color={MUTED} style={{ flexShrink: 0 }} />}
+          {item.event && <span className="flex items-center gap-1" style={{ fontSize: 11, color: EVENT_COLOR, fontWeight: 700, flexShrink: 0 }}><CalendarDays size={12} /> встреча</span>}
+          {item.remindBefore > 0 && item.time && !item.done && <span className="flex items-center gap-1" style={{ fontSize: 11, color: MUTED, flexShrink: 0 }}><Bell size={11} /> за {item.remindBefore} мин</span>}
+          {item.source === "voice" && <Mic size={11} color={MUTED} style={{ flexShrink: 0 }} aria-label="Добавлено голосом" />}
           {list && <ListChip T={T} list={list} active onClick={onEdit} />}
         </div>
       )}
@@ -1909,6 +1918,14 @@ const DEFAULT_REMINDERS = {
   sent: {},
 };
 
+// «17:00» минус 15 минут → «16:45»; через полночь не переносим
+function timeMinusLabel(time, minutes) {
+  if (!time || !/^\d{2}:\d{2}$/.test(time) || !(minutes > 0)) return null;
+  const [h, m] = time.split(":").map(Number);
+  const total = h * 60 + m - minutes;
+  return total < 0 ? null : `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
+}
+
 function reminderTimeReached(time, now = new Date()) {
   if (!time || !/^\d{2}:\d{2}$/.test(time)) return false;
   const [h, m] = time.split(":").map(Number);
@@ -2011,6 +2028,15 @@ const DEFAULT = {
   // по чему migrateState отличает «никогда не сохранялся» (значит новый человек, нужен тур)
   // от «уже был профиль до этого обновления» (тур показывать не нужно).
   schedule: null, products: {}, foodMemory: {}, todayLayout: null,
+  runLog: {},
+  voiceLogs: {},
+  // «Начни тренировку» голосом (netlify/lib/voice-log.mjs): сервер оставляет намерение, приложение
+  // при открытии запускает тренировку и запоминает в voiceIntentDone, что это намерение уже выполнено
+  voiceIntent: null,
+  voiceIntentDone: 0,
+  // Цели на день для виджета iPhone (/api/widget): норма КБЖУ и воды и тренировки по дням недели.
+  // Сервер не умеет строить программу тренировок, поэтому приложение кладёт сюда готовые цифры.
+  widgetGoals: null,
   // Что из своего прогресса показывать друзьям (см. раздел «Друзья») — каждый пункт включает
   // свою категорию статистики в карточку, которую видят только подтверждённые друзья. Вес —
   // единственное, что по умолчанию выключено: это более личные данные, чем серия тренировок.
@@ -2396,7 +2422,7 @@ const OLD_CLOUD_PREFIX = "ritm-state-v2"; // формат предыдущей �
 const CLOUD_MANIFEST = "ritm3_m";
 const CLOUD_CHUNK = 3500;
 const CLOUD_MAX_KEYS = 1000;
-const DAY_MAPS = ["food", "tasks", "water", "scans", "done", "runDone", "steps", "sleep", "wellbeing", "assistantUses", "weight"];
+const DAY_MAPS = ["food", "tasks", "water", "scans", "done", "runDone", "steps", "sleep", "wellbeing", "assistantUses", "weight", "runLog", "voiceLogs"];
 
 const localStore = {
   get(key) { try { return localStorage.getItem(key); } catch (e) { return null; } },
@@ -2596,12 +2622,21 @@ function mergeStates(a, b) {
   // поэтому берём максимум. water и steps человек может скорректировать вручную и вниз (опечатка,
   // исправление шагов) — max() тогда навсегда «залипал» бы на завышенном значении, поэтому они
   // объединяются как sleep/wellbeing/weight — значение с более нового устройства побеждает.
-  for (const k of ["scans", "assistantUses"]) {
+  for (const k of ["scans", "assistantUses", "voiceLogs"]) {
     out[k] = { ...(older[k] || {}) };
     for (const [d, v] of Object.entries(newer[k] || {})) out[k][d] = Math.max(Number(v) || 0, Number(out[k][d]) || 0);
   }
   for (const k of ["sleep", "wellbeing", "weight", "water", "steps"]) out[k] = { ...(older[k] || {}), ...(newer[k] || {}) };
   for (const k of ["done", "runDone", "breathLog"]) out[k] = mergeLogs(older[k], newer[k]);
+  // Намерение из голосовой команды: побеждает более позднее по времени, а не по устройству;
+  // отметка «выполнено» не откатывается назад — иначе тренировка запускалась бы повторно
+  {
+    const ia = older.voiceIntent, ib = newer.voiceIntent;
+    out.voiceIntent = (ia?.at || 0) > (ib?.at || 0) ? ia : (ib || ia || null);
+    out.voiceIntentDone = Math.max(Number(older.voiceIntentDone) || 0, Number(newer.voiceIntentDone) || 0);
+  }
+  out.runLog = { ...(older.runLog || {}) };
+  for (const [d, v] of Object.entries(newer.runLog || {})) out.runLog[d] = { ...(out.runLog[d] || {}), ...(v || {}) };
   out.habits = mergeLogged(older.habits, newer.habits);
   out.dailyTasks = mergeLogged(older.dailyTasks, newer.dailyTasks);
   out.workouts = byId(older.workouts, newer.workouts);
@@ -3477,6 +3512,29 @@ function Today({ T, st, up, program, run, week, go, name, streak, norm, onPhoto,
                   ))}
                 </div>
               )}
+              {(() => {
+                // Ближайшие встречи на следующие 7 дней (в том числе добавленные голосом) — тап открывает Календарь
+                const soon = [];
+                for (let i = 1; i <= 7 && soon.length < 3; i++) {
+                  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+                  const dk = keyOf(d);
+                  (st.tasks[dk] || []).filter((t) => t.time && !t.done).sort(sortByPriorityTime).forEach((t) => soon.length < 3 && soon.push({ t, d, i }));
+                }
+                if (!soon.length) return null;
+                return (
+                  <Card T={T} onClick={() => go("cal")} className="mb-2" style={{ padding: "10px 16px" }}>
+                    <Muted size={11} style={{ color: EVENT_COLOR, fontWeight: 700 }}>Скоро в календаре</Muted>
+                    {soon.map(({ t, d, i }) => (
+                      <div key={`${i}-${t.id}`} className="flex items-center gap-2 mt-1" style={{ fontSize: 13 }}>
+                        <CalendarDays size={13} color={MUTED} />
+                        <span style={{ color: MUTED }}>{i === 1 ? "Завтра" : cap(d.toLocaleDateString("ru-RU", { weekday: "short", day: "numeric", month: "short" }))}</span>
+                        <span style={{ color: T.a, fontWeight: 700 }}>{taskTimeLabel(t)}</span>
+                        <span className="flex-1 min-w-0 truncate">{t.text}</span>
+                      </div>
+                    ))}
+                  </Card>
+                );
+              })()}
               <div className="flex gap-2 mb-2">
                 <input value={newText} onChange={(e) => setNewText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addTask()}
                   placeholder="Новая задача" className="flex-1 rounded-xl px-4 py-3 bg-transparent outline-none"
@@ -3490,6 +3548,38 @@ function Today({ T, st, up, program, run, week, go, name, streak, norm, onPhoto,
               {newDaily && <RecurrenceEditor T={T} value={newRepeat} onChange={setNewRepeat} date={now} />}
             </>
           ),
+          // Записи дневника за сегодня — сюда же попадает «запиши в дневник …» голосом или боту
+          journal: (() => {
+            const todayEntries = (st.journal || []).filter((e) => e.date === k).sort((a, b) => b.createdAt - a.createdAt);
+            return (
+              <>
+                <H2 right={<button onClick={() => go("journal")} style={{ color: MUTED, fontSize: 13 }}>Весь дневник</button>}>Дневник</H2>
+                {todayEntries.length === 0 ? (
+                  <Card T={T} onClick={() => go("journal")} className="flex items-center gap-3" style={{ padding: "12px 16px" }}>
+                    <NotebookPen size={18} color={MUTED} />
+                    <Muted size={13}>Сегодня записей нет. Скажи боту или кнопкой действия: «запиши в дневник: …»</Muted>
+                  </Card>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {todayEntries.slice(0, 3).map((e) => {
+                      const d = new Date(e.createdAt);
+                      return (
+                        <Card key={e.id} T={T} onClick={() => go("journal")} style={{ padding: "12px 16px" }}>
+                          <div className="flex items-center gap-2">
+                            <Muted size={11}>{pad(d.getHours())}:{pad(d.getMinutes())}</Muted>
+                            {e.source === "voice" && <Mic size={11} color={MUTED} />}
+                            {e.mood ? <span style={{ fontSize: 13 }}>{MOODS[e.mood - 1]}</span> : null}
+                          </div>
+                          <div className="mt-1" style={{ whiteSpace: "pre-wrap", lineHeight: 1.45, fontSize: 14, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{e.text}</div>
+                        </Card>
+                      );
+                    })}
+                    {todayEntries.length > 3 && <Muted size={12}>Ещё {todayEntries.length - 3} — в разделе «Дневник»</Muted>}
+                  </div>
+                )}
+              </>
+            );
+          })(),
         };
         const visible = layout.order.filter((id) => !layout.hidden.has(id) && blocks[id]);
         return visible.map((id) => <div key={id} className="mt-4">{blocks[id]}</div>);
@@ -4912,8 +5002,12 @@ function ExerciseSheet({ T, item, range, history, pro, onClose, onSave }) {
 }
 
 /* ============ Бег ============ */
-function RunCard({ T, s, dayLabel, isToday, done, onToggleDone }) {
+function RunCard({ T, s, dayLabel, isToday, done, onToggleDone, log }) {
   const [open, setOpen] = useState(isToday);
+  const logParts = [];
+  if (log?.km != null) logParts.push(`${String(log.km).replace(".", ",")} км`);
+  if (log?.minutes != null) logParts.push(`${log.minutes} мин`);
+  const logLine = logParts.length ? logParts.join(" · ") : "";
   return (
     <Card T={T} style={isToday ? { border: `1px solid ${T.a}` } : undefined}>
       <button onClick={() => setOpen(!open)} className="w-full flex items-center gap-3 text-left">
@@ -4921,6 +5015,11 @@ function RunCard({ T, s, dayLabel, isToday, done, onToggleDone }) {
           <Muted size={12}>{dayLabel}{isToday ? ", сегодня" : ""}</Muted>
           <div className="font-semibold">{s.title}</div>
           <Muted size={13}>{s.summary}</Muted>
+          {(logLine || log?.note) && (
+            <Muted size={12} className="mt-1" style={{ color: T.a }}>
+              {done ? "Записано: " : ""}{logLine}{logLine && log?.note ? " · " : ""}{log?.note || ""}
+            </Muted>
+          )}
         </div>
         {isToday ? (
           <span onClick={(e) => { e.stopPropagation(); onToggleDone(); }}>
@@ -5000,7 +5099,8 @@ function Run({ T, st, up, run, week, openPay, openSchedule, isCustom, openNear }
             const isToday = sel === week && d === todayWd;
             return (
               <RunCard key={`${sel}-${d}`} T={T} s={run.weeks[sel][run.schedule[d]]} dayLabel={WD[d]} isToday={isToday}
-                done={!!st.runDone[k]} onToggleDone={() => up((x) => ({ runDone: { ...x.runDone, [k]: !x.runDone[k] } }))} />
+                done={!!st.runDone[k]} log={isToday ? st.runLog?.[k] : null}
+                onToggleDone={() => up((x) => ({ runDone: { ...x.runDone, [k]: !x.runDone[k] } }))} />
             );
           })}
         </div>
@@ -5044,6 +5144,8 @@ function CalendarScreen({ T, st, up, program, run, week, openPay, openSchedule }
   const daily = allRecurring.filter((t) => taskOccursOn(t, selDate)).sort(sortByPriorityTime);
   const canAddHabit = st.pro || st.habits.length < FREE_HABITS;
   const selOwn = (st.workouts || []).find((x) => x.id === program.customDays[selW]);
+  const journalDays = useMemo(() => new Set((st.journal || []).map((e) => e.date)), [st.journal]);
+  const selJournal = (st.journal || []).filter((e) => e.date === sel).sort((a, b) => a.createdAt - b.createdAt);
 
   const addTask = () => {
     const t = text.trim();
@@ -5112,7 +5214,9 @@ function CalendarScreen({ T, st, up, program, run, week, openPay, openSchedule }
                 <span className="flex gap-1" style={{ height: 4 }}>
                   {(program.schedule[w] !== undefined || program.customDays[w]) && <Dot c={isSel ? T.on : T.a} />}
                   {run.schedule[w] !== undefined && <Dot c={isSel ? T.on : T.b} />}
-                  {((st.tasks[k] || []).length > 0 || allRecurring.some((t) => taskOccursOn(t, d))) && <Dot c={isSel ? T.on : "rgba(255,255,255,0.6)"} />}
+                  {(st.tasks[k] || []).some(isTimedEvent) && <Dot c={isSel ? T.on : EVENT_COLOR} />}
+                  {((st.tasks[k] || []).some((t) => !isTimedEvent(t)) || allRecurring.some((t) => taskOccursOn(t, d))) && <Dot c={isSel ? T.on : "rgba(255,255,255,0.6)"} />}
+                  {journalDays.has(k) && <Dot c={isSel ? T.on : JOURNAL_COLOR} />}
                 </span>
               </button>
             );
@@ -5121,7 +5225,9 @@ function CalendarScreen({ T, st, up, program, run, week, openPay, openSchedule }
         <div className="flex gap-4 justify-center mt-2 pb-1" style={{ fontSize: 11, color: MUTED }}>
           <span className="flex items-center gap-1"><Dot c={T.a} /> силовая</span>
           <span className="flex items-center gap-1"><Dot c={T.b} /> бег</span>
+          <span className="flex items-center gap-1"><Dot c={EVENT_COLOR} /> встречи</span>
           <span className="flex items-center gap-1"><Dot c="rgba(255,255,255,0.6)" /> задачи</span>
+          <span className="flex items-center gap-1"><Dot c={JOURNAL_COLOR} /> дневник</span>
         </div>
       </Card>
 
@@ -8023,7 +8129,7 @@ function RestorePurchaseButton({ T, onRestored }) {
       const r = await restorePurchaseApi();
       onRestored?.(r);
       if (r.restored?.granted > 0) { setState("done"); setMsg(`Нашёл оплату — Pro активна до ${proUntilText(r.until)}.`); }
-      else if (r.active) { setState("done"); setMsg(`Pro уже активна до ${proUntilText(r.until)}.`); }
+      else if (r.active) { setState("done"); setMsg(r.until > 0 ? `Pro уже активна до ${proUntilText(r.until)}.` : "Pro уже активна."); }
       else { setState("none"); setMsg(`Оплаченных платежей не нашлось. Если ты платил — напиши в поддержку ${LEGAL.support} и приложи чек из банка, вернём Pro вручную.`); }
     } catch (e) {
       setState("error");
@@ -9193,7 +9299,7 @@ function PaySheet({ T, onClose, onPaid, pro, reason }) {
   return (
     <Sheet T={T} title="Оплата RITM Pro" onClose={onClose}>
       {!pro?.active && <PaywallReason T={T} reason={reason} />}
-      {pro?.active && <Muted size={13} className="mb-3" style={{ color: T.a }}>Pro уже активна до {proUntilText(pro.until)}. Оплата продлит её — новые дни добавятся к оставшимся.</Muted>}
+      {pro?.active && pro.until > 0 && <Muted size={13} className="mb-3" style={{ color: T.a }}>Pro уже активна до {proUntilText(pro.until)}. Оплата продлит её — новые дни добавятся к оставшимся.</Muted>}
       <Card T={T} className="mb-4">
         <div className="font-semibold mb-3">Бесплатно vs Pro</div>
         <div className="grid mb-2" style={{ gridTemplateColumns: "1.3fr 0.8fr 0.8fr" }}>
@@ -9325,7 +9431,7 @@ function migrateState(st) {
   const hasOld = old && (Object.keys(old.strength || {}).length || Object.keys(old.run || {}).length);
   if (st.schedule || !hasOld || !st.profile) {
     const { customSchedule, ...rest } = st;
-    return { ...rest, reminders: { ...DEFAULT_REMINDERS, ...(rest.reminders || {}) }, taskLists: rest.taskLists?.length ? rest.taskLists : DEFAULT.taskLists, books: rest.books || [], challenges: rest.challenges || [], journal: rest.journal || [], breathLog: rest.breathLog || {}, breathStats: rest.breathStats || DEFAULT.breathStats, faith: rest.faith || DEFAULT.faith, shoppingList: rest.shoppingList || { recipes: [], checked: {}, custom: [] }, healthKit: rest.healthKit || { connected: false, lastSyncAt: 0 }, tabsConfig: migrateTabs(rest), tourSeen: rest.tourSeen ?? !!rest.profile, chargeRevealed: true, tabsOrderComplete: true };
+    return { ...rest, reminders: { ...DEFAULT_REMINDERS, ...(rest.reminders || {}) }, taskLists: rest.taskLists?.length ? rest.taskLists : DEFAULT.taskLists, books: rest.books || [], challenges: rest.challenges || [], journal: rest.journal || [], breathLog: rest.breathLog || {}, breathStats: rest.breathStats || DEFAULT.breathStats, faith: rest.faith || DEFAULT.faith, shoppingList: rest.shoppingList || { recipes: [], checked: {}, custom: [] }, runLog: rest.runLog || {}, voiceLogs: rest.voiceLogs || {}, voiceIntent: rest.voiceIntent || null, voiceIntentDone: Number(rest.voiceIntentDone) || 0, healthKit: rest.healthKit || { connected: false, lastSyncAt: 0 }, tabsConfig: migrateTabs(rest), tourSeen: rest.tourSeen ?? !!rest.profile, chargeRevealed: true, tabsOrderComplete: true };
   }
   const order = runLevel(st.profile) === 0 ? ["walkrun", "recovery", "longwalk"] : ["recovery", "hard", "walkrun", "long"];
   const runDays = Object.keys(old.run || {}).map(Number).sort((a, b) => a - b);
@@ -9339,7 +9445,7 @@ function migrateState(st) {
     };
   }
   const { customSchedule, ...rest } = st;
-  return { ...rest, schedule, reminders: { ...DEFAULT_REMINDERS, ...(rest.reminders || {}) }, taskLists: rest.taskLists?.length ? rest.taskLists : DEFAULT.taskLists, books: rest.books || [], challenges: rest.challenges || [], journal: rest.journal || [], breathLog: rest.breathLog || {}, breathStats: rest.breathStats || DEFAULT.breathStats, faith: rest.faith || DEFAULT.faith, shoppingList: rest.shoppingList || { recipes: [], checked: {}, custom: [] }, healthKit: rest.healthKit || { connected: false, lastSyncAt: 0 }, tabsConfig: migrateTabs(rest), tourSeen: rest.tourSeen ?? !!rest.profile, chargeRevealed: true, tabsOrderComplete: true };
+  return { ...rest, schedule, reminders: { ...DEFAULT_REMINDERS, ...(rest.reminders || {}) }, taskLists: rest.taskLists?.length ? rest.taskLists : DEFAULT.taskLists, books: rest.books || [], challenges: rest.challenges || [], journal: rest.journal || [], breathLog: rest.breathLog || {}, breathStats: rest.breathStats || DEFAULT.breathStats, faith: rest.faith || DEFAULT.faith, shoppingList: rest.shoppingList || { recipes: [], checked: {}, custom: [] }, runLog: rest.runLog || {}, voiceLogs: rest.voiceLogs || {}, voiceIntent: rest.voiceIntent || null, voiceIntentDone: Number(rest.voiceIntentDone) || 0, healthKit: rest.healthKit || { connected: false, lastSyncAt: 0 }, tabsConfig: migrateTabs(rest), tourSeen: rest.tourSeen ?? !!rest.profile, chargeRevealed: true, tabsOrderComplete: true };
 }
 
 /* ============ Голосовой помощник ============
@@ -9407,27 +9513,33 @@ function VoiceAssistant({ T, st, up, norm, program, run, onPay }) {
   const [error, setError] = useState("");
   const [typed, setTyped] = useState("");
   const recRef = useRef(null);
+  const requestRef = useRef(false);
   const k = keyOf(new Date());
   const used = Number(st.assistantUses?.[k]) || 0;
   const left = st.pro ? null : Math.max(0, FREE_ASSISTANT - used);
 
   const ask = async (q) => {
     const text = q.trim();
-    if (!text) return;
+    if (!text || requestRef.current) return;
     if (left === 0) { onPay("assistant"); return; }
+    requestRef.current = true;
     setQuestion(text);
     setAnswer("");
     setError("");
     setStatus("thinking");
-    up((s) => ({ assistantUses: { ...s.assistantUses, [k]: (Number(s.assistantUses?.[k]) || 0) + 1 } }));
     try {
       const a = await askAssistantText(text, assistantContext(st, norm, program, run));
       setAnswer(a);
       setStatus("idle");
+      // Не списываем вопрос за временную ошибку сети/сервера — человек сможет повторить.
+      up((s) => ({ assistantUses: { ...s.assistantUses, [k]: (Number(s.assistantUses?.[k]) || 0) + 1 } }));
       speak(a);
     } catch (e) {
+      setTyped(text);
       setError(explainAiError(e) || "Не получилось получить ответ. Попробуй ещё раз.");
       setStatus("error");
+    } finally {
+      requestRef.current = false;
     }
   };
 
@@ -9440,13 +9552,24 @@ function VoiceAssistant({ T, st, up, norm, program, run, onPay }) {
     rec.interimResults = false;
     rec.maxAlternatives = 1;
     rec.onresult = (e) => { const said = e.results?.[0]?.[0]?.transcript || ""; if (said) ask(said); };
-    rec.onerror = () => { setListening(false); setError("Не расслышал. Попробуй ещё раз или напиши вопрос текстом."); setStatus("error"); };
+    rec.onerror = (e) => {
+      setListening(false);
+      const message = speechErrorMessage(e?.error);
+      if (!message) return;
+      setError(message);
+      setStatus("error");
+    };
     rec.onend = () => setListening(false);
     setError("");
     setListening(true);
     try { rec.start(); } catch (e) { setListening(false); }
   };
   const stopListening = () => { try { recRef.current?.stop(); } catch (e) { /* уже остановлен */ } setListening(false); };
+
+  useEffect(() => () => {
+    try { recRef.current?.abort?.(); } catch (e) { /* распознавание уже завершено */ }
+    try { window.speechSynthesis?.cancel(); } catch (e) { /* озвучка уже завершена */ }
+  }, []);
 
   const close = () => { stopListening(); try { window.speechSynthesis?.cancel(); } catch (e) { /* ок */ } setOpen(false); setQuestion(""); setAnswer(""); setError(""); setStatus("idle"); };
 
@@ -9472,8 +9595,8 @@ function VoiceAssistant({ T, st, up, norm, program, run, onPay }) {
 
       {canListen() ? (
         <div className="flex flex-col items-center py-4">
-          <button onClick={listening ? stopListening : startListening} disabled={left === 0}
-            className="rounded-full flex items-center justify-center mb-3" style={{ width: 84, height: 84, background: listening ? T.a : T.grad, color: T.on, boxShadow: T.glow, animation: listening ? "breathe 1.4s ease-in-out infinite" : "none" }}
+          <button onClick={listening ? stopListening : startListening} disabled={left === 0 || status === "thinking"}
+            className="rounded-full flex items-center justify-center mb-3" style={{ width: 84, height: 84, background: listening ? T.a : T.grad, color: T.on, boxShadow: T.glow, animation: listening ? "breathe 1.4s ease-in-out infinite" : "none", opacity: left === 0 || status === "thinking" ? 0.45 : 1 }}
             aria-label={listening ? "Остановить запись" : "Начать запись"}>
             {listening ? <MicOff size={30} /> : <Mic size={30} />}
           </button>
@@ -9484,11 +9607,11 @@ function VoiceAssistant({ T, st, up, norm, program, run, onPay }) {
       )}
 
       <div className="flex gap-2 mt-2">
-        <input value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (ask(typed), setTyped(""))}
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === "Enter" && status !== "thinking" && (ask(typed), setTyped(""))}
           placeholder="Или напиши вопрос" className="flex-1 rounded-xl px-4 py-3 bg-transparent outline-none"
-          style={{ border: `1px solid ${T.line}`, color: "#fff", fontSize: 15 }} disabled={left === 0} />
-        <button onClick={() => { ask(typed); setTyped(""); }} disabled={left === 0 || !typed.trim()} aria-label="Спросить"
-          className="rounded-xl px-4" style={{ background: T.grad, color: T.on, opacity: left === 0 || !typed.trim() ? 0.4 : 1 }}><Send size={18} /></button>
+          style={{ border: `1px solid ${T.line}`, color: "#fff", fontSize: 15 }} disabled={left === 0 || status === "thinking"} />
+        <button onClick={() => { ask(typed); setTyped(""); }} disabled={left === 0 || status === "thinking" || listening || !typed.trim()} aria-label="Спросить"
+          className="rounded-xl px-4" style={{ background: T.grad, color: T.on, opacity: left === 0 || status === "thinking" || listening || !typed.trim() ? 0.4 : 1 }}><Send size={18} /></button>
       </div>
 
       {!question && status !== "thinking" && (
@@ -10051,6 +10174,84 @@ function AIWeeklyInsight({ T, st, up, norm }) {
   );
 }
 
+/* ============ Голосовой ввод / кнопка действия iPhone ============ */
+function VoiceInputSettings({ T, pro = false }) {
+  const canManage = inTelegram() || (isWeb() && readSession());
+  const [meta, setMeta] = useState(null);
+  const [fresh, setFresh] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = () => {
+    if (!canManage) return;
+    fetch(apiUrl("/api/voice-token"), { headers: authHeaders(), cache: "no-store" })
+      .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
+      .then(({ ok, d }) => { if (ok) setMeta(d); })
+      .catch(() => {});
+  };
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const act = async (method) => {
+    setBusy(true); setError("");
+    try {
+      const r = await fetch(apiUrl("/api/voice-token"), { method, headers: authHeaders() });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setError(d.error === "auth_required" || d.error === "session_invalid" ? "Войди через Telegram и попробуй снова." : "Не получилось. Попробуй ещё раз."); return; }
+      if (method === "POST") { setFresh(d.token || ""); setMeta({ hasToken: true, prefix: d.prefix, createdAt: d.createdAt }); }
+      else { setFresh(""); setMeta({ hasToken: false }); }
+    } catch (e) { setError("Нет связи с сервером."); }
+    finally { setBusy(false); }
+  };
+
+  const copy = async () => {
+    if (!fresh) return;
+    try { await navigator.clipboard.writeText(fresh); setCopied(true); setTimeout(() => setCopied(false), 2000); }
+    catch (e) { setError("Не удалось скопировать — выдели токен вручную."); }
+  };
+
+  const created = meta?.createdAt ? new Date(meta.createdAt).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" }) : "";
+
+  return (
+    <>
+      <H2>Голосовой ввод / Кнопка действия</H2>
+      <Card T={T}>
+        <div className="flex items-start gap-3 mb-3">
+          <div className="rounded-xl p-2" style={{ background: T.card, border: `1px solid ${T.line}` }}><Mic size={18} /></div>
+          <div className="flex-1">
+            <div className="font-semibold">Голосовое управление</div>
+            <Muted size={12}>Скажи «съел банан, выпил 2 стакана воды», «начни тренировку», «запиши в дневник: сегодня в 17:00 встреча», «выполнил все задачи» — RITM разнесёт по разделам: питание, вода, тренировки, бег, задачи и встречи с напоминанием, привычки, дневник, покупки, дыхание, книги. С iPhone: кнопка действия → Быстрые команды, либо просто напиши это боту в Telegram.</Muted>
+          </div>
+        </div>
+        {!canManage ? (
+          <Muted size={13}>Чтобы подключить кнопку действия, войди через Telegram — токен привязан к аккаунту.</Muted>
+        ) : (
+          <>
+            <Muted size={12} className="mb-3">{pro ? "У тебя Pro — голосовые записи без лимита." : `Бесплатно — ${FREE_VOICE_LOGS} записей в день, в Pro без лимита.`} Токен хранится только у тебя: мы видим лишь факт, что он создан, само значение показывается один раз.</Muted>
+            {meta?.hasToken && !fresh && (
+              <Muted size={13} className="mb-3">Токен создан{created ? ` ${created}` : ""} ({meta.prefix}…). Значение повторно не показывается — если потерял, создай новый.</Muted>
+            )}
+            {fresh && (
+              <div className="rounded-2xl p-3 mb-3" style={{ border: `1px solid ${T.a}`, background: "rgba(255,255,255,.04)" }}>
+                <Muted size={12} className="mb-1">Скопируй токен сейчас — потом его не показать:</Muted>
+                <div className="break-all" style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace", fontSize: 13 }}>{fresh}</div>
+                <Ghost T={T} onClick={copy} className="mt-2">{copied ? "Скопировано" : "Скопировать токен"}</Ghost>
+              </div>
+            )}
+            {error && <Muted size={13} className="mb-2" style={{ color: "#FF6B6B" }}>{error}</Muted>}
+            <div className="flex flex-col gap-2">
+              <Primary T={T} onClick={() => act("POST")} disabled={busy}>{meta?.hasToken ? "Создать новый токен" : "Создать токен"}</Primary>
+              {meta?.hasToken && <Ghost T={T} onClick={() => { if (window.confirm("Старый токен перестанет работать в Быстрых командах. Продолжить?")) act("DELETE"); }} disabled={busy}>Отозвать токен</Ghost>}
+              <Ghost T={T} onClick={() => openExternalLink(`${typeof window !== "undefined" && window.location?.origin ? window.location.origin : "https://ritmru.ru"}/SHORTCUT_SETUP.md`)}>Как настроить Быстрые команды</Ghost>
+              <Ghost T={T} onClick={() => openExternalLink(`${typeof window !== "undefined" && window.location?.origin ? window.location.origin : "https://ritmru.ru"}/WIDGET_SETUP.md`)}>Виджет для iPhone</Ghost>
+            </div>
+          </>
+        )}
+      </Card>
+    </>
+  );
+}
+
 /* ============ Настройки ============ */
 function SettingsScreen({ T, st, up, openPay, go, norm, lifetimePro, openLegal, sync, onSyncNow, proUntil, openRecalc, openTabs, openTodayLayout, openTour, promoAdmin, openRedeemPromo, openPromoAdmin, openAbout, openAdminStats, openLogin, openInstall, openAdminPro, onProRestored, openAdminMigrate }) {
   const p = st.profile;
@@ -10100,6 +10301,17 @@ function SettingsScreen({ T, st, up, openPay, go, norm, lifetimePro, openLegal, 
           {st.pro ? "Все функции открыты: расширенная статистика, ИИ-разбор недели, безлимитное распознавание и дополнительные возможности." : "Pro добавляет расширенную статистику, еженедельный ИИ-разбор прогресса, безлимитное распознавание еды, рецепты от ИИ, полную историю и полный беговой план."}
         </Muted>
         {!st.pro && <Primary T={T} onClick={openPay}>Открыть Pro от {RUB_PRICE.month} ₽</Primary>}
+      </Card>
+
+      <Card T={T} className="mt-3" onClick={() => go("coach")} style={{ background: `linear-gradient(135deg, ${T.a}14, ${T.b}0D)` }}>
+        <div className="flex items-center gap-3">
+          <span className="rounded-xl flex items-center justify-center flex-shrink-0" style={{ width: 40, height: 40, background: T.grad, color: T.on }}><ClipboardList size={19} /></span>
+          <div className="flex-1 min-w-0">
+            <div className="font-semibold">Режим тренера</div>
+            <Muted size={12.5}>Команда, задания на бег и силовые, отчёты с треками, чат</Muted>
+          </div>
+          <ChevronRight size={18} style={{ color: MUTED }} />
+        </div>
       </Card>
 
       {!lifetimePro && proUntil > 0 && <div className="mt-3"><Ghost T={T} onClick={openPay}>Продлить Pro</Ghost></div>}
@@ -10185,6 +10397,8 @@ function SettingsScreen({ T, st, up, openPay, go, norm, lifetimePro, openLegal, 
           </>
         )}
       </Card>
+
+      <VoiceInputSettings T={T} pro={!!st.pro} />
 
       <H2>Аллергии</H2>
       <Card T={T}>
@@ -11331,6 +11545,7 @@ const TABS_ALL = [
   ["faith", "Вера", Feather],
   ["charge", "Зарядка", Sunrise],
   ["friends", "Друзья", Users],
+  ["coach", "Тренер", ClipboardList],
 ];
 const MIN_VISIBLE_TABS = 3;
 // Новые разделы по умолчанию скрыты, чтобы у существующих пользователей нижняя панель
@@ -11442,6 +11657,7 @@ const TODAY_BLOCKS_ALL = [
   ["food", "Питание", "Калории и быстрое фото еды", Apple],
   ["habits", "Привычки", "Трекер привычек", Repeat],
   ["tasks", "Задачи на сегодня", "Список и добавление задач", ListFilter],
+  ["journal", "Дневник", "Записи за сегодня, в том числе голосом", NotebookPen],
 ];
 const DEFAULT_TODAY_LAYOUT = { order: TODAY_BLOCKS_ALL.map((b) => b[0]), hidden: [] };
 const MIN_VISIBLE_TODAY_BLOCKS = 1;
@@ -11672,7 +11888,13 @@ export default function App() {
         if (name) trainingByDay[String(d)] = name;
       }
       const tasks = [];
-      Object.entries(st.tasks || {}).forEach(([date, list]) => (Array.isArray(list) ? list : []).forEach(t => tasks.push({ id:`${date}:${t.id}`, text:String(t.text || ""), time:t.time || null, repeat:t.repeat || {type:"once", date}, done:!!t.done, log:t.log || {} })));
+      Object.entries(st.tasks || {}).forEach(([date, list]) => (Array.isArray(list) ? list : []).forEach(t => {
+        const entry = { id:`${date}:${t.id}`, text:String(t.text || ""), time:t.time || null, repeat:t.repeat || {type:"once", date}, done:!!t.done, log:t.log || {} };
+        tasks.push(entry);
+        // Встреча, добавленная голосом: второе напоминание за remindBefore минут (как в netlify/lib/reminder-push.mjs)
+        const pre = t.time && t.remindBefore ? timeMinusLabel(t.time, t.remindBefore) : null;
+        if (pre) tasks.push({ ...entry, id:`${entry.id}:pre`, time:pre, text:`Через ${t.remindBefore} мин: ${entry.text}` });
+      }));
       (st.dailyTasks || []).forEach(t => tasks.push({ id:String(t.id), text:String(t.text || ""), time:t.time || null, repeat:t.repeat || {type:"daily"}, done:!!t.done, log:t.log || {} }));
       if (initData) {
         const timezone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow"; } catch { return "Europe/Moscow"; } })();
@@ -11680,14 +11902,14 @@ export default function App() {
         // Статистика для админа и карточка прогресса для друзей — в Mini App и на сайте после входа,
         // у отдельного приложения нет постоянного Telegram ID для того и другого (см. комментарий
         // перед friendsAction выше). Обе попытки не критичны — у них свой catch внутри.
-        touchUserApi(st.pro);
+        touchUserApi(st.pro || lifetimePro || serverPro.active);
         publishSnapshotApi(buildFriendSnapshot(st, st.friendsPrivacy));
       } else if (session) {
         // Сайт после входа через бота: тот же Telegram ID, поэтому напоминания присылает бот
         // (даже когда сайт закрыт), а друзья видят карточку прогресса так же, как из Mini App
         const timezone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow"; } catch { return "Europe/Moscow"; } })();
         registerReminders({ reminderData: { timezone, reminders: st.reminders || DEFAULT_REMINDERS, tasks, trainingByDay } });
-        touchUserApi(st.pro);
+        touchUserApi(st.pro || lifetimePro || serverPro.active);
         publishSnapshotApi(buildFriendSnapshot(st, st.friendsPrivacy));
       } else if (isStandalone()) {
         const cfg = { ...DEFAULT_REMINDERS, ...(st.reminders || {}), enabled: st.reminders?.enabled ?? st.notify };
@@ -11772,6 +11994,7 @@ export default function App() {
     if (after === "pay") setSheet({ type: "pay" });
     else if (after === "redeemPromo") setSheet({ type: "redeemPromo" });
     else if (after === "friends") setTab("friends");
+    else if (after === "coach") setTab("coach");
   }, [loaded, !!st.profile]);
 
   const week = st.profile ? Math.min(3, Math.floor((Date.now() - (st.profile.created || Date.now())) / 6048e5)) : 0;
@@ -11786,6 +12009,81 @@ export default function App() {
   const view = lifetimePro || serverPro.active || isStandalone() ? { ...st, pro: true } : st;
   const todayFood = sumFood(st.food[todayKey] || []);
   const leftToday = norm ? { kcal: norm.kcal - todayFood.kcal, p: norm.protein - todayFood.p } : null;
+
+  // Голосовые «начни тренировку» / «начни пробежку» (netlify/lib/voice-log.mjs). Два пути:
+  // 1) параметр запуска — кнопка бота открывает Mini App с ?voice=workout, ссылка t.me/…?startapp=workout;
+  // 2) намерение st.voiceIntent, которое сервер записал в данные: подхватываем при открытии или после
+  //    синхронизации, если оно сегодняшнее и не старше 6 часов. Выполненное помечаем в voiceIntentDone.
+  const voiceParamRef = useRef(null);
+  const [coachInvite, setCoachInvite] = useState("");
+  const coachKit = useMemo(() => ({
+    Card, Primary, Ghost, Segmented, H1, H2, Muted, Loader, apiUrl, authHeaders,
+    available: inTelegram() || (isWeb() && !!readSession()),
+    loginPanel: isWeb() ? <TelegramLoginPanel T={T} after="coach" /> : <Muted>Режим тренера доступен в Telegram Mini App и на сайте после входа через Telegram.</Muted>,
+    openLink: openExternalLink,
+    openTelegramLink: (url) => { const t = tgApp(); if (t?.openTelegramLink) t.openTelegramLink(url); else openExternalLink(url); },
+    haptic: tapFeedback,
+  }), [T]);
+  const voiceParamAtRef = useRef(0);
+  if (voiceParamRef.current === null) {
+    let p = "";
+    try {
+      const q = new URLSearchParams(window.location.search);
+      p = tg?.initDataUnsafe?.start_param || q.get("voice") || q.get("tgWebAppStartParam") || "";
+    } catch (e) { /* без параметра */ }
+    voiceParamRef.current = String(p || "").toLowerCase();
+  }
+  const launchVoiceAction = (action) => {
+    if (action === "startRun") { setTab("run"); return; }
+    if (action !== "startWorkout") return;
+    setTab("train");
+    if (st.done?.[todayKey] || !program) return;
+    const w = wdOf(new Date());
+    const own = (st.workouts || []).find((x) => x.id === program.customDays?.[w]);
+    if (own) { setSheet({ type: "session", dayTitle: own.name, items: own.items.map((it) => resolveWorkoutItem(it, st.profile, st.exLog)), range: null }); return; }
+    const day = program.days?.[program.schedule?.[w] ?? 0];
+    if (day) setSheet({ type: "session", dayTitle: day.title, items: day.list, range: program.range });
+  };
+  useEffect(() => {
+    if (!loaded || !st.profile || !program || sheet) return;
+    const vi = st.voiceIntent;
+    const pending = !!(vi?.at && vi.at > (Number(st.voiceIntentDone) || 0));
+    const param = voiceParamRef.current;
+    if (param) {
+      voiceParamRef.current = "";
+      voiceParamAtRef.current = Date.now();
+      // Приглашение тренера: t.me/ritmrubot?startapp=coach_<код> → экран «Тренер» с карточкой «Принять»
+      if (param.startsWith("coach_")) { setCoachInvite(param.slice(6).replace(/[^a-z0-9]/g, "")); setTab("coach"); }
+      else if (param === "workout") launchVoiceAction("startWorkout");
+      else if (param === "run") launchVoiceAction("startRun");
+      else if (param === "settings" || TABS_ALL.some(([id]) => id === param)) setTab(param);
+      if (pending) up({ voiceIntentDone: vi.at });
+      return;
+    }
+    if (!pending) return;
+    up({ voiceIntentDone: vi.at });
+    // Уже открыли по ссылке с параметром — то же намерение, пришедшее синхронизацией, не запускаем второй раз
+    if (voiceParamAtRef.current && vi.at <= voiceParamAtRef.current) return;
+    if (vi.date !== todayKey || Date.now() - vi.at > 6 * 3600e3) return;
+    launchVoiceAction(vi.action);
+  }, [loaded, !!st.profile, !!program, st.voiceIntent?.at, st.voiceIntentDone, !!sheet]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Виджет iPhone (netlify/lib/widget-data.mjs): кладём в state цели дня и расписание тренировок.
+  // Пишем только когда цифры изменились, чтобы не гонять синхронизацию зря.
+  useEffect(() => {
+    if (!loaded || !st.profile || !norm) return;
+    const trainingByDay = {};
+    for (let d = 0; d < 7; d++) {
+      let name = "";
+      try { name = programForReminder(st, d)?.name || ""; } catch (e) { /* без программы */ }
+      if (!name && run && run.schedule[d] !== undefined) name = "Бег";
+      if (name) trainingByDay[String(d)] = name;
+    }
+    const next = { kcal: norm.kcal, protein: norm.protein, fat: norm.fat, carbs: norm.carbs, waterBase: norm.waterBase, waterTrain: norm.waterTrain, trainingByDay };
+    const cur = st.widgetGoals || {};
+    const same = ["kcal", "protein", "fat", "carbs", "waterBase", "waterTrain"].every((x) => cur[x] === next[x]) && JSON.stringify(cur.trainingByDay || {}) === JSON.stringify(trainingByDay);
+    if (!same) up({ widgetGoals: next });
+  }, [loaded, norm, run, st.schedule, st.workouts, st.profile]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const addFood = (e) => {
     const k = keyOf(new Date());
@@ -11954,6 +12252,7 @@ export default function App() {
             {tab === "faith" && <FaithScreen T={T} st={view} up={up} />}
             {tab === "charge" && <ChargeScreen T={T} />}
             {tab === "friends" && <FriendsScreen T={T} st={view} up={up} />}
+            {tab === "coach" && <CoachMode T={T} kit={coachKit} inviteCode={coachInvite} onInviteHandled={() => setCoachInvite("")} />}
             {tab === "settings" && <SettingsScreen T={T} st={view} up={up} openPay={openPay} go={go} norm={norm} lifetimePro={lifetimePro} openLegal={(type) => setSheet({ type })} sync={sync} onSyncNow={() => syncRef.current?.run()} proUntil={serverPro.active ? serverPro.until : 0} openRecalc={() => setSheet({ type: "recalc" })} openTabs={() => setSheet({ type: "tabs" })} openTodayLayout={() => setSheet({ type: "todayLayout" })} openTour={() => setReplayTour(true)} promoAdmin={promoAdmin} openRedeemPromo={() => setSheet({ type: "redeemPromo" })} openPromoAdmin={() => setSheet({ type: "promoAdmin" })} openAbout={() => setSheet({ type: "about" })} openAdminStats={() => setSheet({ type: "adminStats" })}
               openLogin={() => setSheet({ type: "login" })} openInstall={() => setSheet({ type: "install" })}
               openAdminPro={() => setSheet({ type: "adminPro" })}

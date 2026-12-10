@@ -11,6 +11,12 @@ import { env, botToken } from "../lib/telegram-auth.mjs";
 import { tg, checkWebhookSecret, repairWebhook, siteBase } from "../lib/telegram-bot.mjs";
 import { getLogin, confirmLogin } from "../lib/login-store.mjs";
 import { getPro, restoreForUser } from "../lib/pro-store.mjs";
+import { completeAiText } from "../lib/ai-chat.mjs";
+import { loadUserState, saveUserState } from "../lib/voice-store.mjs";
+import { runVoiceLog, DEFAULT_TZ } from "../lib/voice-log.mjs";
+import { pushTaskReminders } from "../lib/reminder-push.mjs";
+import { resolvePro } from "../lib/pro-check.mjs";
+import { getStore } from "@netlify/blobs";
 
 // Документы — страницы сайта (public/legal). Адрес сайта берём так же, как для остальных ссылок бота (siteBase).
 const LEGAL_FALLBACK_SITE = "https://ritmru.ru";
@@ -24,6 +30,31 @@ const COMMANDS = [
 ];
 const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const dateRu = (ms) => new Date(ms).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Moscow" });
+
+async function reminderTz(userId) {
+  try {
+    const rec = await getStore("ritm-reminders").get(`user:${userId}`, { type: "json" });
+    const tz = rec?.timezone || (typeof rec === "string" ? JSON.parse(rec).timezone : null);
+    if (tz && typeof tz === "string" && tz.length < 64) return tz;
+  } catch { /* пояса нет — Москва */ }
+  return DEFAULT_TZ;
+}
+
+async function voiceReply(userId, text, username = "") {
+  const [pro, tz] = await Promise.all([
+    resolvePro(userId, { username }).catch(() => ({ active: false })),
+    reminderTz(userId),
+  ]);
+  return runVoiceLog({
+    text,
+    tz,
+    isPro: !!pro.active,
+    completeAi: completeAiText,
+    loadRecord: () => loadUserState(userId),
+    saveRecord: ({ base, state }) => saveUserState(userId, { base, state, via: "voice:telegram" }),
+    onTasksAdded: (payload) => pushTaskReminders(userId, payload),
+  });
+}
 
 export default async (req) => {
   const update = await req.json().catch(() => ({}));
@@ -114,7 +145,11 @@ export default async (req) => {
 
     const msg = update.message;
     if (msg?.successful_payment) console.log("Оплачено через Telegram:", msg.from?.id, msg.successful_payment);
-    const text = String(msg?.text || "").trim();
+    const text = String(msg?.text || msg?.caption || "").trim();
+    if (msg?.chat?.id && (msg.voice || msg.audio || msg.video_note) && !text) {
+      await send(msg.chat.id, "Пока понимаю только текст, без расшифровки голосовых. Напиши, что записать, или настрой Быстрые команды: в приложении Настройки → «Голосовой ввод / Кнопка действия».", [[openButton]]);
+      return new Response("ok");
+    }
     if (!msg?.chat?.id || !text) return new Response("ok");
     // «/start@ИмяБота …» в группах — то же самое, что «/start …»
     const cmdText = text.replace(/^(\/\w+)@\w+/, "$1");
@@ -172,6 +207,7 @@ export default async (req) => {
         "📅 Календарь — задачи, повторы и привычки",
         "👥 Друзья — чат, совместные тренировки и общие цели",
         "🌅 Зарядка, дыхание, дневник, книги и челленджи",
+        "🎙 Напиши мне, что сделал или что сделать — разнесу по разделам: «съел банан, выпил 2 стакана воды», «начни тренировку», «запиши в дневник: сегодня в 17:00 встреча», «выполнил все задачи»",
         "",
         "Данные одинаковые в Telegram, на сайте и в приложении на телефоне.",
         "",
@@ -187,9 +223,19 @@ export default async (req) => {
       ]);
     } else if (text.startsWith("/")) {
       await send(chatId, "Не знаю такой команды 🙂 Вот что есть: /start, /app, /pro, /help, /legal", [[openButton]]);
+    } else if (!verified) {
+      await send(chatId, "Бот обновляет подключение — напиши то же самое ещё раз через пару секунд.");
     } else {
-      // Бот не должен молчать на обычные сообщения
-      await send(chatId, "Я не переписываюсь, зато считаю калории и веду тренировки 🙂\nВсё это — в приложении:", [[openButton], [supportButton]]);
+      // Свободный текст — голосовое управление: еда, вода, тренировка, бег, задачи и встречи, привычки, дневник, покупки
+      const result = await voiceReply(from.id, text, from.username || "");
+      if (result.ok) {
+        // «Начни тренировку» — кнопка открывает Mini App сразу на тренировке (?voice=workout)
+        const withParam = (param) => { try { const u = new URL(appUrl); u.searchParams.set("voice", param); return u.toString(); } catch { return appUrl; } };
+        const intentButton = result.intent === "startWorkout" ? { text: "🏋️ Начать тренировку", web_app: { url: withParam("workout") } }
+          : result.intent === "startRun" ? { text: "🏃 Начать пробежку", web_app: { url: withParam("run") } } : null;
+        await send(chatId, esc(result.summary), intentButton ? [[intentButton], [openButton]] : [[openButton]]);
+      }
+      else await send(chatId, esc(result.message || "Не получилось записать. Попробуй ещё раз или открой приложение."), [[openButton], [supportButton]]);
     }
   } catch (err) {
     console.error("telegram-webhook", err);
