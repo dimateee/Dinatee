@@ -17,7 +17,14 @@ const MODES = ["today", "week", "tasks"];
 const ROTATION = { small: ["today", "week"], medium: ["today", "week", "tasks"] };
 
 // ===== Палитра RITM (тема «Ритм» в src/App.jsx) =====
-const DARK = (() => { try { return Device.isUsingDarkAppearance(); } catch (e) { return true; } })();
+// Тема: в виджете Scriptable не умеет узнать тему телефона (Device.isUsingDarkAppearance в виджетах
+// не поддерживается), поэтому её задаёт поле Parameter: «light» / «dark». Без него — тёмная, как в RITM;
+// в предпросмотре внутри Scriptable — как у телефона.
+const THEME = (() => {
+  const m = /(?:^|[\s;,&|=:])(dark|light|тёмная|темная|светлая)(?=$|[\s;,&|])/i.exec(String((typeof args !== "undefined" && args.widgetParameter) || ""));
+  return m ? (/^(dark|тёмная|темная)$/i.test(m[1]) ? "dark" : "light") : null;
+})();
+const DARK = THEME ? THEME === "dark" : (() => { try { return config.runsInWidget ? true : Device.isUsingDarkAppearance(); } catch (e) { return true; } })();
 const S = (() => { try { return Math.max(1, Math.min(4, Number(Device.screenScale()) || 3)); } catch (e) { return 3; } })();
 const P = DARK
   ? { bg1: "#0D1209", bg2: "#08090B", bg3: "#06110F", lime: "#C6FF3D", teal: "#38E0C8", text: "#FFFFFF", muted: "#8C919C", track: "#FFFFFF", trackA: 0.10, card: "#FFFFFF", cardA: 0.06, blobA: 0.20, warn: "#FF6B6B" }
@@ -433,8 +440,10 @@ function statRow(parent, icon, title, value, p, from, to, width) {
   parent.addSpacer(3);
   image(parent, barImage(p, width, 6, from, to), width, 6);
 }
+// Время последнего обновления самого виджета (а не изменения данных в приложении — иначе казалось,
+// что виджет «завис», хотя он обновляется каждые 15 минут); без сети — время сохранённой копии
 function footer(w, data, stale) {
-  const d = new Date(data.updatedAt || Date.now());
+  const d = new Date(data.__fetchedAt || Date.now());
   const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   text(w, stale ? `нет сети · данные на ${hm}` : `обновлено ${hm}`, 8.5, stale ? P.warn : P.muted, "regular", 0.85);
 }
@@ -678,10 +687,10 @@ async function present(widget, family) {
 async function loadForWidget(token) {
   if (!token) return { error: "no_token" };
   const res = await fetchData(token);
-  if (res.data) { writeCache(res.data); return res; }
+  if (res.data) { writeCache(res.data); return { ...res, data: { ...res.data, __fetchedAt: Date.now() } }; }
   if (res.error === "session_invalid") return res;
   const cached = readCache();
-  if (cached?.data) return { data: cached.data, stale: true };
+  if (cached?.data) return { data: { ...cached.data, __fetchedAt: cached.savedAt }, stale: true };
   return res;
 }
 function widgetFor(family, res, mode) {

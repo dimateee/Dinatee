@@ -1992,7 +1992,15 @@ async function scheduleNativeReminders(cfg, trainingByDay, tasks) {
       notifications.push({ id: 1002, title: "RITM · Время тренировки", body: "Загляни в приложение — сегодня тренировочный день.", schedule: { on: timeParts(cfg.trainingTime), repeats: true, allowWhileIdle: true } });
     }
     if (cfg.tasks) {
-      (tasks || []).filter((t) => t.time && !t.done).slice(0, 60).forEach((t, i) => {
+      const upcoming = (tasks || []).filter((t) => {
+        if (!t.time || t.done) return false;
+        if (t.repeat && t.repeat.type !== "once") return true;
+        const { hour, minute } = timeParts(t.time);
+        const dt = new Date(`${t.repeat?.date || String(t.id).split(":")[0]}T00:00:00`);
+        dt.setHours(hour, minute, 0, 0);
+        return dt.getTime() > Date.now();
+      });
+      upcoming.slice(0, 60).forEach((t, i) => {
         const { hour, minute } = timeParts(t.time);
         const id = 2000 + i;
         if (t.repeat && t.repeat.type !== "once") {
@@ -5235,6 +5243,14 @@ function CalendarScreen({ T, st, up, program, run, week, openPay, openSchedule }
 
       <H2>{cap(selDate.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" }))}</H2>
       <div className="flex flex-col gap-2">
+        {selJournal.map((e) => (
+          <Card key={e.id || e.createdAt} T={T} style={{ padding: "12px 16px", borderLeft: `3px solid ${JOURNAL_COLOR}` }}>
+            <div className="flex items-start gap-2">
+              {e.mood ? <span style={{ fontSize: 18, flexShrink: 0 }}>{MOODS[e.mood - 1]}</span> : <NotebookPen size={16} color={JOURNAL_COLOR} style={{ marginTop: 2, flexShrink: 0 }} />}
+              <div className="flex-1 min-w-0" style={{ whiteSpace: "pre-wrap", lineHeight: 1.45, fontSize: 14 }}>{String(e.text || "").slice(0, 600)}</div>
+            </div>
+          </Card>
+        ))}
         {selOwn && (
           <Card T={T} className="flex items-center gap-3" style={{ padding: "12px 16px" }}>
             <Dumbbell size={18} />
@@ -10224,7 +10240,9 @@ function VoiceInputSettings({ T, pro = false }) {
           </div>
         </div>
         {!canManage ? (
-          <Muted size={13}>Чтобы подключить кнопку действия, войди через Telegram — токен привязан к аккаунту.</Muted>
+          <Muted size={13}>{isNativeShell()
+            ? "Токен для кнопки действия создаётся в RITM внутри Telegram (Настройки → «Голосовой ввод / Кнопка действия») — он привязан к аккаунту Telegram."
+            : "Чтобы подключить кнопку действия, войди через Telegram — токен привязан к аккаунту."}</Muted>
         ) : (
           <>
             <Muted size={12} className="mb-3">{pro ? "У тебя Pro — голосовые записи без лимита." : `Бесплатно — ${FREE_VOICE_LOGS} записей в день, в Pro без лимита.`} Токен хранится только у тебя: мы видим лишь факт, что он создан, само значение показывается один раз.</Muted>
@@ -10240,7 +10258,7 @@ function VoiceInputSettings({ T, pro = false }) {
             )}
             {error && <Muted size={13} className="mb-2" style={{ color: "#FF6B6B" }}>{error}</Muted>}
             <div className="flex flex-col gap-2">
-              <Primary T={T} onClick={() => act("POST")} disabled={busy}>{meta?.hasToken ? "Создать новый токен" : "Создать токен"}</Primary>
+              <Primary T={T} onClick={() => { if (meta?.hasToken && !window.confirm("Новый токен заменит старый: Быстрые команды и виджет перестанут работать, пока не вставишь новый. Продолжить?")) return; act("POST"); }} disabled={busy}>{meta?.hasToken ? "Создать новый токен" : "Создать токен"}</Primary>
               {meta?.hasToken && <Ghost T={T} onClick={() => { if (window.confirm("Старый токен перестанет работать в Быстрых командах. Продолжить?")) act("DELETE"); }} disabled={busy}>Отозвать токен</Ghost>}
               <Ghost T={T} onClick={() => openExternalLink(`${typeof window !== "undefined" && window.location?.origin ? window.location.origin : "https://ritmru.ru"}/SHORTCUT_SETUP.md`)}>Как настроить Быстрые команды</Ghost>
               <Ghost T={T} onClick={() => openExternalLink(`${typeof window !== "undefined" && window.location?.origin ? window.location.origin : "https://ritmru.ru"}/WIDGET_SETUP.md`)}>Виджет для iPhone</Ghost>
@@ -11550,7 +11568,7 @@ const TABS_ALL = [
 const MIN_VISIBLE_TABS = 3;
 // Новые разделы по умолчанию скрыты, чтобы у существующих пользователей нижняя панель
 // не переполнилась сама собой после обновления — включаются вручную на экране «Разделы»
-const DEFAULT_TABS_CONFIG = { order: TABS_ALL.map((t) => t[0]), hidden: ["progress", "achievements", "books", "challenges", "journal", "breathe", "faith", "friends"] };
+const DEFAULT_TABS_CONFIG = { order: TABS_ALL.map((t) => t[0]), hidden: ["progress", "achievements", "books", "challenges", "journal", "breathe", "faith", "friends", "coach"] };
 function effectiveTabs(st) {
   const cfg = st.tabsConfig || DEFAULT_TABS_CONFIG;
   const order = cfg.order?.length ? cfg.order : DEFAULT_TABS_CONFIG.order;
@@ -12040,7 +12058,8 @@ export default function App() {
     if (st.done?.[todayKey] || !program) return;
     const w = wdOf(new Date());
     const own = (st.workouts || []).find((x) => x.id === program.customDays?.[w]);
-    if (own) { setSheet({ type: "session", dayTitle: own.name, items: own.items.map((it) => resolveWorkoutItem(it, st.profile, st.exLog)), range: null }); return; }
+    // Своя тренировка без упражнений открывала пустую сессию без кнопки «Закрыть» — берём день программы
+    if (own && own.items?.length) { setSheet({ type: "session", dayTitle: own.name, items: own.items.map((it) => resolveWorkoutItem(it, st.profile, st.exLog)), range: null }); return; }
     const day = program.days?.[program.schedule?.[w] ?? 0];
     if (day) setSheet({ type: "session", dayTitle: day.title, items: day.list, range: program.range });
   };
@@ -12051,14 +12070,19 @@ export default function App() {
     const param = voiceParamRef.current;
     if (param) {
       voiceParamRef.current = "";
-      voiceParamAtRef.current = Date.now();
+      // ?voice=workout в адресе сайта запускал тренировку заново при каждой перезагрузке страницы
+      try { const u = new URL(window.location.href); if (u.searchParams.has("voice")) { u.searchParams.delete("voice"); window.history.replaceState(null, "", u.toString()); } } catch (e) { /* ок */ }
+      // Голосовые параметры — только workout и run. Ссылка виджета (today), тренера или настроек
+      // не должна «съедать» ожидающее «начни тренировку» с кнопки действия.
+      if (param === "workout" || param === "run") {
+        voiceParamAtRef.current = Date.now();
+        launchVoiceAction(param === "workout" ? "startWorkout" : "startRun");
+        if (pending) up({ voiceIntentDone: vi.at });
+        return;
+      }
       // Приглашение тренера: t.me/ritmrubot?startapp=coach_<код> → экран «Тренер» с карточкой «Принять»
       if (param.startsWith("coach_")) { setCoachInvite(param.slice(6).replace(/[^a-z0-9]/g, "")); setTab("coach"); }
-      else if (param === "workout") launchVoiceAction("startWorkout");
-      else if (param === "run") launchVoiceAction("startRun");
       else if (param === "settings" || TABS_ALL.some(([id]) => id === param)) setTab(param);
-      if (pending) up({ voiceIntentDone: vi.at });
-      return;
     }
     if (!pending) return;
     up({ voiceIntentDone: vi.at });
