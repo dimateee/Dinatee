@@ -26,8 +26,8 @@ on:
   workflow_dispatch:
     inputs:
       mac_runner:
-        description: "macOS-машина для iPhone (если очередь перегружена: macos-15, macos-15-intel, macos-26)"
-        default: macos-15
+        description: "macOS-машина для iPhone (если очередь перегружена: macos-15-intel, macos-15, macos-26)"
+        default: macos-15-intel
         required: false
 
 permissions:
@@ -109,7 +109,8 @@ jobs:
           retention-days: 30
 
   ios:
-    runs-on: ${{ inputs.mac_runner || 'macos-15' }}
+    # Intel по умолчанию: машин на Apple-чипах GitHub часто не хватает, и сборка отменяется в очереди
+    runs-on: ${{ inputs.mac_runner || 'macos-15-intel' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -128,10 +129,22 @@ jobs:
       - name: Сборка .app без подписи
         run: |
           set -o pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          case "$VERSION" in [0-9]*) ;; *) VERSION="1.0.0" ;; esac
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/dd \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
           test -d build/dd/Build/Products/Release-iphoneos/App.app
+      - name: Проверка приложения
+        run: |
+          APP=build/dd/Build/Products/Release-iphoneos/App.app
+          for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion; do
+            echo "$k: $(/usr/libexec/PlistBuddy -c "Print :$k" "$APP/Info.plist")"
+          done
+          echo "Описаний разрешений: $(plutil -p "$APP/Info.plist" | grep -c 'UsageDescription')"
+          grep -o '"url"[^,]*' "$APP/capacitor.config.json"
+          test -f "$APP/public/offline.html"
       - name: Упаковка RITM-iPhone.ipa
         run: |
           mkdir -p out/Payload
