@@ -26,9 +26,15 @@
 - `/download/windows` → `RITM-Windows.exe`
 - `/download/iphone` → `RITM-iPhone.ipa`
 
-Эти адреса перенаправляют (`public/_redirects`) на **последний выпуск** в GitHub:
-`https://github.com/dimateee/dinatee/releases/latest/download/<файл>`.
-Выпустил новую версию — кнопки сразу отдают её, менять сайт не нужно.
+Эти адреса перенаправляют (`public/_redirects`):
+
+- Windows и iPhone — на **последний выпуск** в GitHub
+  (`https://github.com/dimateee/dinatee/releases/latest/download/<файл>`): выпустил новую версию —
+  кнопки сразу отдают её;
+- Android — на файл на самом сайте, `public/downloads/RITM-Android.apk`, подписанный ключом RITM.
+  Новую версию кладут на место старой под тем же именем и деплоят сайт. Когда в GitHub появятся
+  секреты подписи (ниже), APK будет и в выпусках: тогда строку `/download/android` в `public/_redirects`
+  можно направить туда же, куда Windows и iPhone, а файл из `public/downloads` убрать.
 
 ## Как выпустить новую версию
 

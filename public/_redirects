@@ -9,8 +9,9 @@
 /privacy  /legal/privacy.html  200
 /consent  /legal/consent.html  200
 
-# Кнопки «Скачать»: файлы приложений лежат в последнем выпуске на GitHub (их собирает
-# .github/workflows/apps.yml по тегу v*, см. APPS.md). 302 — чтобы браузеры не запоминали адрес.
-/download/android  https://github.com/dimateee/dinatee/releases/latest/download/RITM-Android.apk  302
+# Кнопки «Скачать»: файлы для Windows и iPhone лежат в последнем выпуске на GitHub (их собирает
+# .github/workflows/apps.yml по тегу v*, см. APPS.md), подписанный APK для Android — здесь же, на
+# сайте (public/downloads). 302 — чтобы браузеры не запоминали адрес и новые версии подхватывались.
+/download/android  /downloads/RITM-Android.apk  302
 /download/windows  https://github.com/dimateee/dinatee/releases/latest/download/RITM-Windows.exe  302
 /download/iphone   https://github.com/dimateee/dinatee/releases/latest/download/RITM-iPhone.ipa  302
