@@ -36,16 +36,16 @@ import {
 } from "./places.js";
 import { SUPPLEMENTS, SUPP_LEVELS, SUPP_DISCLAIMER, SUPP_SPORT_NOTE, suppGoalOf } from "./supplements.js";
 
-/* ============ Отдельные приложения (iOS через Capacitor, Windows через Electron) ============ */
+/* ============ Отдельные приложения (iPhone и Android через Capacitor, Windows через Tauri) ============ */
 // RITM остаётся собой и внутри Telegram, и в виде отдельных приложений — определяем,
 // в какой среде мы работаем, и по-разному включаем то, что зависит от Telegram.
 const isCapacitorNative = () => { try { return Capacitor.isNativePlatform(); } catch { return false; } };
-// electron/preload.js выставляет этот флаг через contextBridge — так страница узнаёт,
+// Оболочка для Windows (src-tauri/src/main.rs) выставляет этот флаг — так страница узнаёт,
 // что она в окне настольного приложения, а не в обычном браузере.
 const isElectron = () => typeof window !== "undefined" && !!window.RITM_ELECTRON;
 const isNativeShell = () => isCapacitorNative() || isElectron();
 // Приложения RITM для iPhone, Android и Windows — это окно с сайтом ritmru.ru/app внутри
-// (capacitor.config.json → server.url, electron/main.js). Они работают как сайт: вход через
+// (capacitor.config.json → server.url, src-tauri/src/main.rs). Они работают как сайт: вход через
 // Telegram-бота, синхронизация через сервер, Pro — только оплаченный. Своё у них одно:
 // без входа напоминания приходят уведомлениями системы (на сайте без входа их нет вовсе).
 const isStandalone = () => isNativeShell() && !window.Telegram?.WebApp?.initData;
@@ -82,8 +82,8 @@ function tapFeedback() {
 }
 
 // Общий способ открыть внешнюю ссылку: в Telegram — его встроенный браузер, в iOS-приложении —
-// системный (Safari поверх приложения), в Electron и в обычном браузере — просто window.open
-// (в Electron он перехватывается в main.js и тоже открывает системный браузер).
+// системный (Safari поверх приложения), в приложении для Windows и в обычном браузере — просто
+// window.open (в Windows его перехватывает src-tauri/src/main.rs и открывает браузер по умолчанию).
 function openExternalLink(url) {
   const tg = tgApp();
   if (tg?.openLink) { tg.openLink(url); return; }
@@ -1979,7 +1979,7 @@ async function cancelNativeReminders() {
 // заранее планируем локальные уведомления на нужное время, а не пытаемся «достучаться» до
 // закрытого приложения, как это делает checkReminders для открытого. Планируем заново при
 // каждом заметном изменении состояния (тот же дебаунс, что и для Telegram-регистрации).
-// В Electron (Windows) это не нужно: приложение живёт в трее и checkReminders работает как обычно,
+// В приложении для Windows это не нужно: пока окно открыто, checkReminders работает как обычно,
 // системное уведомление шлёт стандартный Notification API из sendRitmReminder.
 let nativeReminderAsked = false;
 async function scheduleNativeReminders(cfg, trainingByDay, tasks) {
@@ -10787,7 +10787,7 @@ function InstallSheet({ T, onClose }) {
         <Muted size={14} className="mb-4">Приложение RITM для Windows 10 и 11: отдельное окно, ярлык на рабочем столе, тот же аккаунт, Pro и данные, что на сайте.</Muted>
         <InstallSteps T={T} steps={[
           [Download, <>Нажми «Скачать для Windows» ниже</>],
-          [Monitor, <>Запусти файл — RITM установится сам</>],
+          [Monitor, <>Запусти файл и нажми «Далее» → «Установить»</>],
           [Check, <>Если Windows предупредит: «Подробнее» → «Выполнить в любом случае»</>],
         ]} />
         <a href={WINDOWS_APP_URL} className="mt-4 w-full rounded-2xl py-3.5 px-4 font-semibold flex items-center justify-center gap-2 ritm-press"

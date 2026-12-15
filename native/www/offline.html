@@ -23,7 +23,7 @@
     <button id="retry" type="button">Повторить</button>
   </main>
   <script>
-    // Адрес приложения передаёт electron/main.js (?url=…); в приложениях iPhone и Android — по умолчанию
+    // Адрес можно передать параметром ?url=…; в приложениях iPhone и Android — адрес по умолчанию
     var target = new URLSearchParams(location.search).get("url") || "https://ritmru.ru/app";
     var retry = function () { location.href = target; };
     document.getElementById("retry").addEventListener("click", retry);

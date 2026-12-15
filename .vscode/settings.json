@@ -1,0 +1,15 @@
+{
+  "search.exclude": {
+    "dist": true,
+    "dist-ssr": true,
+    "public/downloads": true,
+    "android/app/build": true,
+    "ios/App/build": true,
+    "src-tauri/target": true,
+    "src-tauri/gen": true,
+    "package-lock.json": true
+  },
+  "rust-analyzer.linkedProjects": [
+    "src-tauri/Cargo.toml"
+  ]
+}

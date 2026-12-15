@@ -3,49 +3,14 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "main": "electron/main.js",
   "scripts": {
     "dev": "vite",
     "test": "node --test src/voiceAssistant.test.js",
     "test:server": "node scripts/test-voice-log.mjs && node scripts/test-widget.mjs && node scripts/test-coach.mjs",
     "build": "vite build && vite build --ssr src/prerender.jsx --outDir dist-ssr && node scripts/prerender.mjs",
     "preview": "vite preview",
-    "electron": "electron .",
-    "dist:win": "electron-builder --win --publish never"
-  },
-  "build": {
-    "appId": "com.ritm.app",
-    "productName": "RITM",
-    "asar": true,
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "electron/**/*",
-      "package.json",
-      "!node_modules/**/*"
-    ],
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "icon": "build/icon.ico",
-      "artifactName": "RITM-Windows.${ext}"
-    },
-    "nsis": {
-      "oneClick": true,
-      "perMachine": false,
-      "createDesktopShortcut": "always",
-      "createStartMenuShortcut": true,
-      "shortcutName": "RITM",
-      "runAfterFinish": true,
-      "deleteAppDataOnUninstall": false
-    }
+    "windows:dev": "npx --yes @tauri-apps/cli@2.13.1 dev",
+    "windows:build": "npx --yes @tauri-apps/cli@2.13.1 build --bundles nsis"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.1",
@@ -66,8 +31,6 @@
     "@capacitor/ios": "^8.5.2",
     "@tailwindcss/vite": "^4.1.0",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^44.4.5",
-    "electron-builder": "^26.15.3",
     "tailwindcss": "^4.1.0",
     "vite": "^6.3.0"
   },

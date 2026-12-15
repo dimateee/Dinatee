@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 export const inTelegram = () => typeof window !== "undefined" && !!window.Telegram?.WebApp?.initData;
 export const tgApp = () => (inTelegram() ? window.Telegram.WebApp : null);
 // Приложение RITM для iPhone, Android или Windows: сайт открыт внутри него (см. capacitor.config.json
-// и electron/main.js). Ставить его «ещё раз» с сайта или скачивать незачем — такие кнопки прячем.
+// и src-tauri/src/main.rs). Ставить его «ещё раз» с сайта или скачивать незачем — такие кнопки прячем.
 export const inNativeApp = () => typeof window !== "undefined" && (!!window.RITM_ELECTRON || !!window.Capacitor?.isNativePlatform?.());
 
 // Полноэкранный режим Telegram (Bot API 8.0): поверх приложения сверху лежат статус-бар телефона
