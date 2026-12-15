@@ -4,14 +4,16 @@
 # electron/, native/ или настройки Capacitor. Обычные изменения сайта попадают в приложения сами.
 #
 # Запуск: при пуше в ritm-site с изменениями оболочки, вручную (Actions → Apps → Run workflow)
-# или тегом вида v1.0.1 — тогда файлы ещё и публикуются выпуском (Releases), и кнопки «Скачать»
-# на сайте (/download/* в public/_redirects) сразу отдают новую версию. Подробности — APPS.md.
+# или выпуском: Releases → Draft a new release → тег вида v1.0.1 → Publish. Тогда файлы сами
+# прикрепляются к выпуску, и кнопки «Скачать» на сайте (/download/* в public/_redirects) сразу
+# отдают новую версию. Подробности — APPS.md.
 name: Apps
 
 on:
+  release:
+    types: [published]
   push:
     branches: [ritm-site, ritm-apps]
-    tags: ["v*"]
     paths:
       - "android/**"
       - "ios/**"
@@ -156,9 +158,9 @@ jobs:
           path: out/RITM-iPhone.ipa
           retention-days: 30
 
-  # Только для тега v*: выпуск в Releases с тремя файлами. APK без подписи не публикуется.
+  # Только для выпуска (тег v*): файлы прикрепляются к нему. APK без подписи не публикуется.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'release' && startsWith(github.ref, 'refs/tags/v')
     needs: [windows, android, ios]
     runs-on: ubuntu-latest
     permissions:
