@@ -161,5 +161,9 @@ jobs:
         run: |
           rm -f files/RITM-Android-unsigned.apk
           ls -la files
-          gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --title "RITM $GITHUB_REF_NAME" \
-            --notes "Приложения RITM для Android, iPhone и Windows. Установка — на ritmru.ru, раздел «Скачать»."
+          # Выпуск мог уже быть создан вручную (например, с APK, подписанным не здесь) — тогда только
+          # заменяем файлы, которые собрали сейчас, а остальные не трогаем
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "RITM $GITHUB_REF_NAME" \
+              --notes "Приложения RITM для Android, iPhone и Windows. Установка — на ritmru.ru, раздел «Скачать»."
+          gh release upload "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --clobber
