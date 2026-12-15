@@ -949,7 +949,7 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* 9. Скачать: приложения для Android, iPhone и Windows (файлы — в выпусках GitHub, см. APPS.md) */}
+        {/* 9. Скачать: приложения для Android, iPhone и Windows (где лежат файлы — см. APPS.md) */}
         <section id="install" className="max-w-7xl mx-auto px-4 sm:px-6 pb-24 scroll-mt-20">
           <SectionTitle kicker="Скачать" title={<>RITM на&nbsp;телефоне <span className="accent">и&nbsp;компьютере</span></>} sub="Приложения для Android, iPhone и Windows — бесплатно, прямо с сайта, без магазинов приложений. Вход через Telegram, Pro и все данные — те же, что на сайте и в Mini App." />
           <div className="grid md:grid-cols-3 gap-4">
@@ -975,7 +975,7 @@ export default function Landing() {
               </div>
             </InstallCard>
             <InstallCard icon={Monitor} title="Windows">
-              <Steps items={[[Download, "Скачай файл RITM-Windows.exe"], [null, "Запусти его — RITM установится сам"], [Check, "Ярлык появится на рабочем столе и в «Пуске»"]]} />
+              <Steps items={[[Download, "Скачай файл RITM-Windows.exe"], [null, "Запусти его и нажми «Далее» → «Установить»"], [Check, "Ярлык появится на рабочем столе и в «Пуске»"]]} />
               <div className="mt-6 flex flex-col gap-2">
                 <Btn href={WINDOWS_APP_URL} primary><Download size={17} /> Скачать для Windows</Btn>
                 {inst.canPrompt && !inst.android && <Btn onClick={install}>Mac или Linux: установить из браузера</Btn>}

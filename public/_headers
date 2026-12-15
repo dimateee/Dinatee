@@ -41,3 +41,9 @@
   Content-Type: application/vnd.android.package-archive
   Content-Disposition: attachment; filename="RITM-Android.apk"
   Cache-Control: public, max-age=300
+
+# Установщик для Windows (src-tauri, см. APPS.md) — тоже файлом и тоже без долгого кеша
+/downloads/*.exe
+  Content-Type: application/vnd.microsoft.portable-executable
+  Content-Disposition: attachment; filename="RITM-Windows.exe"
+  Cache-Control: public, max-age=300

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https: http://localhost:* http://127.0.0.1:*" />
+  <title>RITM</title>
+  <!-- Первая страница приложения для Windows (src-tauri). Проверяет связь с ritmru.ru и открывает
+       приложение. Без интернета показывает экран «Нет подключения» и повторяет попытку сама. -->
+  <style>
+    html, body { height: 100%; margin: 0; background: #000; color: #F5F7F2; font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+    main { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; box-sizing: border-box; text-align: center; }
+    .logo { font-weight: 900; font-size: 44px; letter-spacing: 0.06em; }
+    .dots { display: flex; gap: 6px; height: 8px; }
+    .dots i { width: 8px; height: 8px; border-radius: 50%; background: #C6FF3D; opacity: .25; animation: d 1s infinite; }
+    .dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
+    @keyframes d { 50% { opacity: 1; } }
+    #offline { display: none; flex-direction: column; align-items: center; gap: 14px; }
+    body.offline #offline { display: flex; } body.offline .dots { display: none; }
+    h1 { font-size: 20px; margin: 10px 0 0; }
+    p { margin: 0; max-width: 360px; line-height: 1.5; color: rgba(245, 247, 242, 0.65); font-size: 15px; }
+    button { margin-top: 12px; border: 0; border-radius: 999px; padding: 14px 28px; font: inherit; font-weight: 700; font-size: 15px; cursor: pointer; background: #C6FF3D; color: #050607; }
+    button:disabled { opacity: .6; cursor: default; }
+    button:focus-visible { outline: 2px solid #C6FF3D; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="logo">RITM</div>
+    <div class="dots" aria-label="Загрузка"><i></i><i></i><i></i></div>
+    <div id="offline" role="alert">
+      <h1>Нет подключения к интернету</h1>
+      <p>RITM откроется сам, как только появится связь.</p>
+      <button id="retry" type="button">Повторить</button>
+    </div>
+  </main>
+  <script>
+    // RITM_APP_URL выставляет оболочка только при проверке своей сборки сайта (см. src/main.rs)
+    var APP = window.RITM_APP_URL || "https://ritmru.ru/app";
+    var busy = false;
+    var btn = document.getElementById("retry");
+    function opened() { try { return localStorage.getItem("ritm_opened") === "1"; } catch (e) { return false; } }
+    function go() {
+      if (busy) return;
+      busy = true; btn.disabled = true;
+      var ctl = window.AbortController ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 10000);
+      fetch(APP, { mode: "no-cors", cache: "no-store", signal: ctl && ctl.signal })
+        .then(function () {
+          try { localStorage.setItem("ritm_opened", "1"); } catch (e) { /* не страшно */ }
+          location.replace(APP);
+        })
+        .catch(function () {
+          // Если RITM уже открывали, сайт сохранён у себя (service worker) и откроется без сети
+          if (opened() && !document.body.classList.contains("offline")) { location.replace(APP); return; }
+          document.body.classList.add("offline");
+          busy = false; btn.disabled = false;
+        })
+        .then(function () { clearTimeout(timer); });
+    }
+    btn.addEventListener("click", go);
+    window.addEventListener("online", go);
+    setInterval(function () { if (document.body.classList.contains("offline")) go(); }, 15000);
+    go();
+  </script>
+</body>
+</html>

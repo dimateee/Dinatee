@@ -1,7 +1,7 @@
 # Сборка приложений RITM: iPhone (.ipa), Android (.apk) и Windows (.exe).
-# Все три — окно с сайтом ritmru.ru/app (capacitor.config.json → server.url, electron/main.js),
+# Все три — окно с сайтом ritmru.ru/app (capacitor.config.json → server.url, src-tauri/src/main.rs),
 # поэтому пересобирать их нужно, только когда меняется сама оболочка: папки android/, ios/,
-# electron/, native/ или настройки Capacitor. Обычные изменения сайта попадают в приложения сами.
+# src-tauri/, native/ или настройки Capacitor. Обычные изменения сайта попадают в приложения сами.
 #
 # Запуск: при пуше в ritm-site с изменениями оболочки, вручную (Actions → Apps → Run workflow)
 # или выпуском: Releases → Draft a new release → тег вида v1.0.1 → Publish. Тогда файлы сами
@@ -17,9 +17,8 @@ on:
     paths:
       - "android/**"
       - "ios/**"
-      - "electron/**"
+      - "src-tauri/**"
       - "native/**"
-      - "build/**"
       - "resources/**"
       - "capacitor.config.json"
       - "package.json"
@@ -36,23 +35,31 @@ permissions:
   contents: read
 
 jobs:
+  # Оболочка на Tauri (src-tauri): WebView2 уже есть в Windows 10/11, поэтому установщик весит
+  # пару мегабайт. Кнопка «Скачать для Windows» на сайте отдаёт копию из public/downloads —
+  # новую версию туда кладут вручную (см. APPS.md).
   windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - name: Зависимости
-        run: npm ci --no-audit --no-fund
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Установщик RITM-Windows.exe
-        run: npx electron-builder --win --publish never
+        shell: bash
+        run: |
+          VERSION=1.0.0
+          if [ "$GITHUB_EVENT_NAME" = release ]; then VERSION="${GITHUB_REF_NAME#v}"; fi
+          npx --yes @tauri-apps/cli@2.13.1 build --bundles nsis --config "{\"version\":\"$VERSION\"}"
+          cp src-tauri/target/release/bundle/nsis/RITM_*_x64-setup.exe RITM-Windows.exe
+          ls -la RITM-Windows.exe
       - uses: actions/upload-artifact@v4
         with:
           name: RITM-Windows
-          path: release/RITM-Windows.exe
+          path: RITM-Windows.exe
           retention-days: 30
 
   android:
