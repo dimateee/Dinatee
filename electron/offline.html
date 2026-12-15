@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>RITM</title>
+  <style>
+    html, body { height: 100%; margin: 0; background: #000; color: #F5F7F2; font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+    main { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; box-sizing: border-box; text-align: center; }
+    .logo { font-weight: 900; font-size: 44px; letter-spacing: 0.06em; }
+    h1 { font-size: 20px; margin: 10px 0 0; }
+    p { margin: 0; max-width: 360px; line-height: 1.5; color: rgba(245, 247, 242, 0.65); font-size: 15px; }
+    button { margin-top: 12px; border: 0; border-radius: 999px; padding: 14px 28px; font: inherit; font-weight: 700; font-size: 15px; cursor: pointer; background: #C6FF3D; color: #050607; }
+    button:focus-visible { outline: 2px solid #C6FF3D; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="logo">RITM</div>
+    <h1>Нет подключения к интернету</h1>
+    <p>RITM откроется, как только появится связь. После первого запуска приложение работает и без интернета.</p>
+    <button id="retry" type="button">Повторить</button>
+  </main>
+  <script>
+    // Адрес приложения передаёт electron/main.js (?url=…) — возвращаемся туда же
+    var target = new URLSearchParams(location.search).get("url") || "https://ritmru.ru/app";
+    var retry = function () { location.href = target; };
+    document.getElementById("retry").addEventListener("click", retry);
+    window.addEventListener("online", retry);
+  </script>
+</body>
+</html>

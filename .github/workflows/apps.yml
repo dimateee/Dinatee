@@ -1,0 +1,165 @@
+# Сборка приложений RITM: iPhone (.ipa), Android (.apk) и Windows (.exe).
+# Все три — окно с сайтом ritmru.ru/app (capacitor.config.json → server.url, electron/main.js),
+# поэтому пересобирать их нужно, только когда меняется сама оболочка: папки android/, ios/,
+# electron/, native/ или настройки Capacitor. Обычные изменения сайта попадают в приложения сами.
+#
+# Запуск: при пуше в ritm-site с изменениями оболочки, вручную (Actions → Apps → Run workflow)
+# или тегом вида v1.0.1 — тогда файлы ещё и публикуются выпуском (Releases), и кнопки «Скачать»
+# на сайте (/download/* в public/_redirects) сразу отдают новую версию. Подробности — APPS.md.
+name: Apps
+
+on:
+  push:
+    branches: [ritm-site, ritm-apps]
+    tags: ["v*"]
+    paths:
+      - "android/**"
+      - "ios/**"
+      - "electron/**"
+      - "native/**"
+      - "build/**"
+      - "resources/**"
+      - "capacitor.config.json"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/apps.yml"
+  workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: "macOS-машина для iPhone (если очередь перегружена: macos-15, macos-15-intel, macos-26)"
+        default: macos-15
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Зависимости
+        run: npm ci --no-audit --no-fund
+      - name: Установщик RITM-Windows.exe
+        run: npx electron-builder --win --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RITM-Windows
+          path: release/RITM-Windows.exe
+          retention-days: 30
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Зависимости
+        run: npm ci --no-audit --no-fund
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - name: Перенос настроек в Android-проект
+        run: npx cap sync android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      # Ключ подписи — из секретов (APPS.md). Без них соберётся неподписанный APK: его подписывают вручную.
+      - name: Ключ подписи
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ritm.jks"
+            echo "RITM_KEYSTORE_FILE=$RUNNER_TEMP/ritm.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Секрета ANDROID_KEYSTORE_BASE64 нет — APK будет без подписи"
+          fi
+      - name: Сборка APK
+        working-directory: android
+        env:
+          RITM_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          VERSION="${GITHUB_REF_NAME#v}"
+          case "$VERSION" in [0-9]*) ;; *) VERSION="1.0.0" ;; esac
+          ./gradlew --no-daemon assembleRelease -PversionName="$VERSION" -PversionCode="${{ github.run_number }}"
+      - name: Имя файла
+        run: |
+          mkdir -p out
+          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk out/RITM-Android.apk
+          else
+            cp android/app/build/outputs/apk/release/app-release-unsigned.apk out/RITM-Android-unsigned.apk
+          fi
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RITM-Android
+          path: out/*.apk
+          retention-days: 30
+
+  ios:
+    runs-on: ${{ inputs.mac_runner || 'macos-15' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Зависимости
+        run: npm ci --no-audit --no-fund
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - name: Перенос настроек в iOS-проект
+        run: npx cap sync ios
+      - name: Версия Xcode
+        run: xcodebuild -version
+      - name: Сборка .app без подписи
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
+          test -d build/dd/Build/Products/Release-iphoneos/App.app
+      - name: Упаковка RITM-iPhone.ipa
+        run: |
+          mkdir -p out/Payload
+          cp -R build/dd/Build/Products/Release-iphoneos/App.app out/Payload/
+          cd out && zip -qry RITM-iPhone.ipa Payload && ls -la RITM-iPhone.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RITM-iPhone
+          path: out/RITM-iPhone.ipa
+          retention-days: 30
+
+  # Только для тега v*: выпуск в Releases с тремя файлами. APK без подписи не публикуется.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, android, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Выпуск
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -f files/RITM-Android-unsigned.apk
+          ls -la files
+          gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --title "RITM $GITHUB_REF_NAME" \
+            --notes "Приложения RITM для Android, iPhone и Windows. Установка — на ritmru.ru, раздел «Скачать»."
