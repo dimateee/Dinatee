@@ -2,31 +2,18 @@ import React from "react";
 import { AbsoluteFill, Audio, Img, OffthreadVideo, random, Sequence, staticFile, useCurrentFrame } from "remotion";
 import { useFonts } from "../../useFonts";
 
+import data from "./kira_timeline.json";
+
 /*
  * Новогоднее милое видео для Киры (личное, не для канала). Фото/видео — в public/kira/ (gitignore, в репозиторий не кладём).
- * Музыка своя: tools/xmas_music.py → public/audio/kira_music.wav (96 BPM, такт 2,5 с).
+ * Музыка — песня владельца «МАЯК X — Украсть тебя» (public/audio/kira_song.mp3, не в репозитории), 123 BPM;
+ * смены кадров стоят на битах (kira_timeline.json, собран librosa). Старая своя мелодия: tools/xmas_music.py.
  */
-const FPS = 30, BEAT = 60 / 96;
-export const KIRA_FRAMES = 84 * FPS;
-
-type Item = { src: string; beats: number; video?: boolean; land?: boolean; note?: string };
-type Sec = { key: "intro" | "A" | "B" | "C" | "F"; label: string; items: Item[] };
-const P = (n: number, beats: number, land = false, note?: string): Item => ({ src: `kira/p${n}.jpg`, beats, land, note });
-const V = (n: number, beats: number, land = false): Item => ({ src: `kira/v${n}.mp4`, beats, video: true, land });
-const SECS: Sec[] = [
-  { key: "intro", label: "", items: [{ src: "", beats: 4 }, P(45, 8, false, "28.10.2025"), V(2, 4)] },
-  { key: "A", label: "как всё начиналось ♡", items: [P(2, 3, true), P(12, 3), P(13, 3), P(14, 3), P(9, 3), V(1, 6), P(3, 3, true), P(4, 3, true), P(18, 3), P(27, 2, true)] },
-  { key: "B", label: "мы — самые смешные", items: [P(29, 2, true), P(54, 2), P(61, 2), P(62, 2), P(63, 2), P(65, 2), V(3, 6, true), P(57, 2, true, "☀"), P(58, 2, true), P(66, 2), P(90, 2, true), P(94, 2), P(47, 2), P(46, 2)] },
-  { key: "C", label: "и самые нежные", items: [P(21, 4), P(23, 4), P(35, 4), P(33, 4, true), P(41, 4), P(56, 4, true), P(51, 4), P(42, 4)] },
-  { key: "F", label: "впереди — ещё больше", items: [P(68, 3), P(16, 3, true), P(98, 3), P(40, 3, true), P(39, 4)] },
-];
-type Slot = Item & { sec: Sec["key"]; label: string; t0: number; t1: number; idx: number };
-const SLOTS: Slot[] = (() => {
-  const out: Slot[] = []; let t = 0;
-  for (const s of SECS) s.items.forEach((it, i) => { out.push({ ...it, sec: s.key, label: s.label, t0: t, t1: t + it.beats * BEAT, idx: i }); t += it.beats * BEAT; });
-  return out;
-})();
-const END = SLOTS[SLOTS.length - 1].t1; // ≈80 с — финальная открытка
+const FPS = 30;
+type Slot = { sec: string; kind: "title" | "single" | "full" | "pile"; label: string; src: string; video: boolean; land: boolean; note: string | null; t0: number; t1: number; idx: number };
+const SLOTS = data.items as Slot[];
+const END = data.end, TOTAL = data.total, BEATS = data.beats as number[];
+export const KIRA_FRAMES = Math.round(TOTAL * FPS);
 
 const sm = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
 const spring = (x: number) => { const c = Math.min(1, Math.max(0, x)); return 1 - Math.exp(-6 * c) * Math.cos(9 * c); };
@@ -111,85 +98,89 @@ const Label: React.FC<{ text: React.ReactNode; k: number; top?: number; size?: n
 );
 const Fireworks: React.FC<{ t: number }> = ({ t }) => (
   <svg viewBox="0 0 1080 1920" width={1080} height={1920} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
-    {[[END, 300, 520, "#FFD24A"], [END + 0.5, 780, 420, "#FF7AA0"], [END + 1.1, 520, 640, "#8AE0FF"], [END + 1.8, 240, 380, "#FFFFFF"], [END + 2.4, 840, 600, "#FFD24A"]].map(([t0, cx, cy, c], j) => {
-      const p = (t - (t0 as number)) / 1.6;
+    {Array.from({ length: Math.ceil((TOTAL - END) / 0.7) }, (_, j) => {
+      const t0 = END + j * 0.7, cx = 180 + random(`fx${j}`) * 720, cy = 300 + random(`fy${j}`) * 1100, c = ["#FFD24A", "#FF7AA0", "#8AE0FF", "#FFFFFF", "#C8A0FF"][j % 5];
+      const p = (t - t0) / 1.6;
       if (p <= 0 || p >= 1) return null;
       return <g key={j}>{Array.from({ length: 36 }, (_, i) => {
         const a = (i / 36) * Math.PI * 2, r = 260 * Math.sqrt(p) * (0.7 + 0.3 * random(`fw${j}${i}`));
-        return <circle key={i} cx={(cx as number) + Math.cos(a) * r} cy={(cy as number) + Math.sin(a) * r + 140 * p * p} r={7 * (1 - p) + 2} fill={c as string} opacity={1 - p} />;
+        return <circle key={i} cx={cx + Math.cos(a) * r} cy={cy + Math.sin(a) * r + 140 * p * p} r={7 * (1 - p) + 2} fill={c} opacity={(1 - p) * 0.9} />;
       })}</g>;
     })}
   </svg>
 );
-
 export const Kira: React.FC = () => {
   useFonts();
   const frame = useCurrentFrame();
   const t = frame / FPS;
-  const cur = SLOTS.find((s) => t >= s.t0 && t < s.t1);
-  const sec = cur?.sec ?? "F";
-  const secStart = SLOTS.find((s) => s.sec === sec)!.t0;
+  const cur = SLOTS.find((x) => t >= x.t0 && t < x.t1);
+  const last = SLOTS[SLOTS.length - 1];
+  const sec = cur?.sec ?? last.sec, kind = cur?.kind ?? "pile";
+  const secStart = SLOTS.find((x) => x.sec === sec)!.t0;
   const lk = (t - secStart - 0.2) / 0.6;
+  let lb = 0; for (const b of BEATS) { if (b <= t) lb = b; else break; }
+  const pulse = (kind === "pile" ? 0.025 : 0.012) * Math.exp(-(t - lb) * 9);
+  const singleLike = cur && (cur.kind === "single" || (cur.kind === "title" && cur.src));
   return (
     <AbsoluteFill style={{ background: "#070B1C", overflow: "hidden" }}>
       <Night frame={frame} />
-      {/* интро-титул */}
-      {cur && cur.sec === "intro" && cur.idx === 0 && (<>
+      {cur && cur.kind === "title" && !cur.src && (<>
         <Label text="это наша история" k={(t - 0.3) / 0.8} top={760} size={120} />
         <Label text="❄" k={(t - 1.0) / 0.6} top={920} size={110} />
       </>)}
-      {/* интро и A: одна карточка за раз, предыдущая улетает под неё */}
-      {cur && (cur.sec === "intro" || cur.sec === "A") && cur.src && (() => {
-        const prev = SLOTS[SLOTS.indexOf(cur) - 1];
-        const rot = (cur.idx % 2 ? 3 : -3);
-        return (<>
-          {prev && prev.src && (prev.sec === "intro" || prev.sec === "A") && t - cur.t0 < 0.5 && <Polaroid it={prev} t={t} x={540} y={1000} rot={prev.idx % 2 ? 3 : -3} />}
-          <Polaroid it={cur} t={t} x={540} y={1000} rot={rot} from={cur.idx % 2 ? -1 : 1} />
-        </>);
-      })()}
-      {/* B и финал: карточки складываются в стопку */}
-      {(sec === "B" || sec === "F" || t >= END) && SLOTS.filter((s) => s.sec === (t >= END ? "F" : sec) && t >= s.t0).map((s) => (
-        <Polaroid key={s.src} it={s} t={t} x={540 + (random(`px${s.src}`) - 0.5) * 160} y={1000 + (random(`py${s.src}`) - 0.5) * 140} rot={(random(`pr${s.src}`) - 0.5) * 18}
-          scale={sec === "F" || t >= END ? 0.86 : 0.9} from={s.idx % 2 ? -1 : 1} />
-      ))}
-      {/* C: на весь экран, мягкие наплывы */}
-      {sec === "C" && cur && (() => {
-        const prev = SLOTS[SLOTS.indexOf(cur) - 1];
-        const fk = sm((t - cur.t0) / 0.8);
-        const full = (it: Slot, o: number) => (
-          <AbsoluteFill style={{ opacity: o }}>
-            <Img src={staticFile(it.src)} style={{ position: "absolute", inset: -60, width: 1200, height: 2040, objectFit: "cover", filter: "blur(40px) brightness(.55)" }} />
-            <AbsoluteFill style={{ alignItems: "center", justifyContent: "center" }}>
-              <div style={{ width: 1000, height: it.land ? 750 : 1333, overflow: "hidden", borderRadius: 28, boxShadow: "0 0 80px rgba(255,150,180,.35)" }}>
-                <Img src={staticFile(it.src)} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${1.03 + 0.07 * (t - it.t0) / (it.t1 - it.t0)})` }} />
-              </div>
+      <AbsoluteFill style={{ transform: `scale(${1 + pulse})` }}>
+        {singleLike && (() => {
+          const prev = SLOTS[SLOTS.indexOf(cur!) - 1];
+          return (<>
+            {prev && prev.src && (prev.kind === "single" || prev.kind === "title") && t - cur!.t0 < 0.5 && <Polaroid it={prev} t={t} x={540} y={1010} rot={prev.idx % 2 ? 3 : -3} />}
+            <Polaroid it={cur!} t={t} x={540} y={1010} rot={cur!.idx % 2 ? 3 : -3} from={cur!.idx % 2 ? -1 : 1} />
+          </>);
+        })()}
+        {kind === "pile" && SLOTS.filter((x) => x.sec === sec && t >= x.t0).slice(-9).map((x) => (
+          <Polaroid key={x.src + x.t0} it={x} t={t} x={540 + (random(`px${x.src}${x.t0}`) - 0.5) * 160} y={1010 + (random(`py${x.src}${x.t0}`) - 0.5) * 140} rot={(random(`pr${x.src}${x.t0}`) - 0.5) * 18}
+            scale={0.88} from={x.idx % 2 ? -1 : 1} />
+        ))}
+        {kind === "full" && cur && (() => {
+          const prev = SLOTS[SLOTS.indexOf(cur) - 1];
+          const full = (it: Slot, o: number) => (
+            <AbsoluteFill style={{ opacity: o }}>
+              <Img src={staticFile(it.src)} style={{ position: "absolute", inset: -60, width: 1200, height: 2040, objectFit: "cover", filter: "blur(40px) brightness(.55)" }} />
+              <AbsoluteFill style={{ alignItems: "center", justifyContent: "center" }}>
+                <div style={{ width: 1000, height: it.land ? 750 : 1333, overflow: "hidden", borderRadius: 28, boxShadow: "0 0 80px rgba(255,150,180,.35)" }}>
+                  <Img src={staticFile(it.src)} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${1.03 + 0.07 * (t - it.t0) / (it.t1 - it.t0)})` }} />
+                </div>
+              </AbsoluteFill>
             </AbsoluteFill>
-          </AbsoluteFill>
-        );
-        return (<>{prev && prev.sec === "C" && full(prev, 1)}{full(cur, prev?.sec === "C" ? fk : sm((t - cur.t0) / 0.5))}
-          <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) 55%, rgba(20,0,20,.55) 100%)" }} /></>);
-      })()}
+          );
+          const same = prev && prev.sec === cur.sec;
+          return (<>{same && full(prev, 1)}{full(cur, same ? sm((t - cur.t0) / 0.8) : sm((t - cur.t0) / 0.5))}
+            <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) 55%, rgba(20,0,20,.55) 100%)" }} /></>);
+        })()}
+      </AbsoluteFill>
       <Garland frame={frame} />
-      <Hearts frame={frame} k={sec === "C" ? sm(lk) : t >= END ? 1 : 0} />
-      {cur && cur.label && <Label text={cur.label} k={lk} top={sec === "C" ? 190 : 230} size={sec === "C" ? 88 : 92} />}
-      {/* счётчик дней на последней карточке */}
-      {t >= END - 2.5 && t < END && (() => {
-        const p = sm((t - (END - 2.5)) / 1.8), n = Math.round(429 * p);
+      <Hearts frame={frame} k={kind === "full" ? sm(lk) : t >= END ? 1 : 0} />
+      {cur && cur.label && <Label text={cur.label} k={lk} top={kind === "full" ? 190 : 230} size={kind === "full" ? 88 : 92} />}
+      {t >= END - 3.5 && t < END && (() => {
+        const p = sm((t - (END - 3.5)) / 2.4), n = Math.round(429 * p);
         return <div style={{ position: "absolute", left: 0, right: 0, top: 1560, textAlign: "center", fontFamily: HAND, fontWeight: 700, color: "#FFFFFF", textShadow: "0 0 24px rgba(255,180,200,.9)" }}>
           <span style={{ fontSize: 150 }}>{n}</span><span style={{ fontSize: 80 }}> {n % 10 === 1 && n % 100 !== 11 ? "день" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "дня" : "дней"} вместе</span></div>;
       })()}
-      {/* финальная открытка */}
       {t >= END && (<>
-        <AbsoluteFill style={{ background: `rgba(7,11,28,${0.8 * sm((t - END) / 0.6)})` }} />
+        {[35, 69, 33, 41, 21, 9].map((n, i) => {
+          const t0 = END + 1.0 + i * 2.4, o = sm((t - t0) / 0.8) * (1 - sm((t - t0 - 2.4) / 0.8));
+          return o > 0 && <Img key={n} src={staticFile(`kira/p${n}.jpg`)} style={{ position: "absolute", inset: 0, width: 1080, height: 1920, objectFit: "cover", opacity: o,
+            transform: `scale(${1.05 + 0.05 * (t - t0) / 3.2})` }} />;
+        })}
+        <AbsoluteFill style={{ background: `rgba(7,11,28,${0.8 * sm((t - END) / 0.6) - 0.15 * sm((t - END - 1.0) / 1.0)})` }} />
         <Fireworks t={t} />
         <Label text="С Новым годом," k={(t - END) / 0.6} top={640} size={130} />
         <Label text={<>Кира <span style={{ color: "#FF4A6A", textShadow: "0 0 30px rgba(255,60,100,.9)" }}>♥</span></>} k={(t - END - 0.4) / 0.6} top={790} size={190} />
         <Label text="ты — мой самый лучший подарок" k={(t - END - 1.3) / 0.7} top={1080} size={84} />
-        <Label text="429 дней вместе — и это только начало" k={(t - END - 2.0) / 0.7} top={1230} size={66} />
+        <Label text="429 дней вместе — и это только начало" k={(t - END - 2.0) / 0.7} top={1290} size={66} />
       </>)}
       <Snow frame={frame} />
-      <AbsoluteFill style={{ background: "#000", opacity: 1 - sm(t / 0.8) + sm((t - 82.6) / 1.4), pointerEvents: "none" }} />
-      <Audio src={staticFile("audio/kira_music.wav")} />
+      <AbsoluteFill style={{ background: "#000", opacity: 1 - sm(t / 0.8) + sm((t - (TOTAL - 2.0)) / 1.8), pointerEvents: "none" }} />
+      <Audio src={staticFile("audio/kira_song.mp3")} />
     </AbsoluteFill>
   );
 };
