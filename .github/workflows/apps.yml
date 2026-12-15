@@ -4,14 +4,16 @@
 # electron/, native/ или настройки Capacitor. Обычные изменения сайта попадают в приложения сами.
 #
 # Запуск: при пуше в ritm-site с изменениями оболочки, вручную (Actions → Apps → Run workflow)
-# или тегом вида v1.0.1 — тогда файлы ещё и публикуются выпуском (Releases), и кнопки «Скачать»
-# на сайте (/download/* в public/_redirects) сразу отдают новую версию. Подробности — APPS.md.
+# или выпуском: Releases → Draft a new release → тег вида v1.0.1 → Publish. Тогда файлы сами
+# прикрепляются к выпуску, и кнопки «Скачать» на сайте (/download/* в public/_redirects) сразу
+# отдают новую версию. Подробности — APPS.md.
 name: Apps
 
 on:
+  release:
+    types: [published]
   push:
     branches: [ritm-site, ritm-apps]
-    tags: ["v*"]
     paths:
       - "android/**"
       - "ios/**"
@@ -26,8 +28,8 @@ on:
   workflow_dispatch:
     inputs:
       mac_runner:
-        description: "macOS-машина для iPhone (если очередь перегружена: macos-15, macos-15-intel, macos-26)"
-        default: macos-15
+        description: "macOS-машина для iPhone (если очередь перегружена: macos-15-intel, macos-15, macos-26)"
+        default: macos-15-intel
         required: false
 
 permissions:
@@ -109,7 +111,8 @@ jobs:
           retention-days: 30
 
   ios:
-    runs-on: ${{ inputs.mac_runner || 'macos-15' }}
+    # Intel по умолчанию: машин на Apple-чипах GitHub часто не хватает, и сборка отменяется в очереди
+    runs-on: ${{ inputs.mac_runner || 'macos-15-intel' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -128,10 +131,22 @@ jobs:
       - name: Сборка .app без подписи
         run: |
           set -o pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          case "$VERSION" in [0-9]*) ;; *) VERSION="1.0.0" ;; esac
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/dd \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
           test -d build/dd/Build/Products/Release-iphoneos/App.app
+      - name: Проверка приложения
+        run: |
+          APP=build/dd/Build/Products/Release-iphoneos/App.app
+          for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion; do
+            echo "$k: $(/usr/libexec/PlistBuddy -c "Print :$k" "$APP/Info.plist")"
+          done
+          echo "Описаний разрешений: $(plutil -p "$APP/Info.plist" | grep -c 'UsageDescription')"
+          grep -o '"url"[^,]*' "$APP/capacitor.config.json"
+          test -f "$APP/public/offline.html"
       - name: Упаковка RITM-iPhone.ipa
         run: |
           mkdir -p out/Payload
@@ -143,9 +158,9 @@ jobs:
           path: out/RITM-iPhone.ipa
           retention-days: 30
 
-  # Только для тега v*: выпуск в Releases с тремя файлами. APK без подписи не публикуется.
+  # Только для выпуска (тег v*): файлы прикрепляются к нему. APK без подписи не публикуется.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'release' && startsWith(github.ref, 'refs/tags/v')
     needs: [windows, android, ios]
     runs-on: ubuntu-latest
     permissions:

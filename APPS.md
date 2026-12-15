@@ -26,9 +26,15 @@
 - `/download/windows` → `RITM-Windows.exe`
 - `/download/iphone` → `RITM-iPhone.ipa`
 
-Эти адреса перенаправляют (`public/_redirects`) на **последний выпуск** в GitHub:
-`https://github.com/dimateee/dinatee/releases/latest/download/<файл>`.
-Выпустил новую версию — кнопки сразу отдают её, менять сайт не нужно.
+Эти адреса перенаправляют (`public/_redirects`):
+
+- Windows и iPhone — на **последний выпуск** в GitHub
+  (`https://github.com/dimateee/dinatee/releases/latest/download/<файл>`): выпустил новую версию —
+  кнопки сразу отдают её;
+- Android — на файл на самом сайте, `public/downloads/RITM-Android.apk`, подписанный ключом RITM.
+  Новую версию кладут на место старой под тем же именем и деплоят сайт. Когда в GitHub появятся
+  секреты подписи (ниже), APK будет и в выпусках: тогда строку `/download/android` в `public/_redirects`
+  можно направить туда же, куда Windows и iPhone, а файл из `public/downloads` убрать.
 
 ## Как выпустить новую версию
 
@@ -40,12 +46,10 @@
 
 1. Внеси изменения в оболочку и запушь в `ritm-site` — сборка запустится сама, готовые файлы будут в
    артефактах запуска (на 30 дней). Или запусти вручную: Actions → Apps → Run workflow.
-2. Чтобы опубликовать выпуск, поставь тег с номером версии и запушь его:
-   ```
-   git tag v1.0.1
-   git push origin v1.0.1
-   ```
-   Workflow соберёт все три файла и создаст выпуск `v1.0.1` в Releases. Номер версии Android берётся из тега.
+2. Чтобы опубликовать выпуск: GitHub → **Releases** → **Draft a new release** → в поле тега впиши
+   новый номер (например, `v1.0.1`), ветка — `ritm-site` → **Publish release**. Workflow соберёт файлы
+   для Windows и iPhone и сам прикрепит их к выпуску (минут 15–25: очередь на macOS бывает долгой).
+   Номер версии приложений берётся из тега.
 
 ### Подпись Android-приложения
 
