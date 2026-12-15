@@ -17,7 +17,7 @@ import { Browser as CapBrowser } from "@capacitor/browser";
 import { Health } from "capacitor-health";
 import {
   inTelegram, tgApp, readSession, saveSession, clearSession, isGuest, setGuest,
-  startTelegramLogin, pollTelegramLogin, useInstall, ANDROID_APK_URL,
+  startTelegramLogin, pollTelegramLogin, useInstall, ANDROID_APK_URL, WINDOWS_APP_URL,
   savePendingTx, readPendingTx, clearPendingTx,
 } from "./web.js";
 import {
@@ -42,31 +42,32 @@ const isCapacitorNative = () => { try { return Capacitor.isNativePlatform(); } c
 // что она в окне настольного приложения, а не в обычном браузере.
 const isElectron = () => typeof window !== "undefined" && !!window.RITM_ELECTRON;
 const isNativeShell = () => isCapacitorNative() || isElectron();
-// «Отдельное приложение» — запущено не внутри Telegram (нет initData), но как родное приложение
-// (iOS или Windows). В таком запуске: Pro включён сразу (незачем платить самому себе), а
-// напоминания идут через уведомления системы, а не через Telegram-бота.
+// Приложения RITM для iPhone, Android и Windows — это окно с сайтом ritmru.ru/app внутри
+// (capacitor.config.json → server.url, electron/main.js). Они работают как сайт: вход через
+// Telegram-бота, синхронизация через сервер, Pro — только оплаченный. Своё у них одно:
+// без входа напоминания приходят уведомлениями системы (на сайте без входа их нет вовсе).
 const isStandalone = () => isNativeShell() && !window.Telegram?.WebApp?.initData;
 // Внутри Telegram сайт и есть сервер — относительный путь "/api/..." работает сам собой.
 // В отдельном приложении страница загружена не с сайта (из пакета на iOS, с локального
 // сервера в Electron на Windows), поэтому запросы к серверу нужно слать на настоящий адрес —
 // см. VITE_API_BASE_URL в README.
 const apiUrl = (path) => `${(isNativeShell() && import.meta.env.VITE_API_BASE_URL) || ""}${path}`;
-// Сайт или приложение, установленное с сайта (PWA): не Telegram и не нативная сборка.
-// Здесь вход — через Telegram-бота (src/web.js), а данные синхронизируются через сервер.
-const isWeb = () => !inTelegram() && !isNativeShell();
+// Всё, что не Telegram: сайт, приложение, установленное с сайта (PWA), и приложения RITM для
+// iPhone, Android и Windows. Здесь вход — через Telegram-бота (src/web.js), данные — через сервер.
+const isWeb = () => !inTelegram();
 
 // Кто сейчас пользуется приложением: в Telegram — из подписанных данных запуска,
 // на сайте — из сессии после входа через бота. В обоих случаях это Telegram-аккаунт.
 const currentUser = () => tgApp()?.initDataUnsafe?.user || (isWeb() ? readSession()?.user : null) || null;
 
-// Заголовки для запросов к нашему серверу: подпись Telegram, токен сессии сайта
-// или (в нативной сборке) общий секрет приложения.
+// Заголовки для запросов к нашему серверу: подпись Telegram или токен сессии после входа через бота.
+// (Общий секрет VITE_APP_STANDALONE_SECRET больше не шлём: приложения скачивают все желающие,
+// а всё, что лежит в коде сайта или приложения, можно достать — это не защита.)
 function authHeaders(extra = {}) {
   const h = { ...extra };
   const tg = tgApp();
   if (tg?.initData) h["X-Telegram-Init-Data"] = tg.initData;
   else if (isWeb() && readSession()?.token) h.Authorization = `Bearer ${readSession().token}`;
-  if (isStandalone() && import.meta.env.VITE_APP_STANDALONE_SECRET) h["X-App-Secret"] = import.meta.env.VITE_APP_STANDALONE_SECRET;
   return h;
 }
 
@@ -1948,7 +1949,17 @@ function sendRitmReminder(title, message) {
   } catch {}
 }
 
-// Только для iOS-приложения (Capacitor): напоминания шлёт не бот, а сама операционная система,
+// Вошёл через Telegram — напоминания присылает бот, а запланированные раньше системные убираем,
+// чтобы не приходило по два. Разрешение на уведомления для этого не нужно — не спрашиваем.
+async function cancelNativeReminders() {
+  if (!isCapacitorNative()) return;
+  try {
+    const pending = await LocalNotifications.getPending();
+    if (pending.notifications?.length) await LocalNotifications.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
+  } catch (e) { /* плагина нет или нечего отменять */ }
+}
+
+// Только для приложений iPhone и Android без входа: напоминания шлёт не бот, а сама система,
 // заранее планируем локальные уведомления на нужное время, а не пытаемся «достучаться» до
 // закрытого приложения, как это делает checkReminders для открытого. Планируем заново при
 // каждом заметном изменении состояния (тот же дебаунс, что и для Telegram-регистрации).
@@ -2029,11 +2040,12 @@ function GlobalStyle() {
     <style>{`
       /* Отступы от краёв экрана. В полноэкранном режиме Telegram сверху поверх приложения лежат
          статус-бар телефона и кнопки «Закрыть» / «⌄ •••» — их высоту Telegram сообщает сам
-         (watchTelegramInsets в src/web.js). На сайте и в установленном приложении — системные env(). */
+         (watchTelegramInsets в src/web.js). На сайте и в установленном приложении — системные env(),
+         в Android-приложении ещё и --safe-area-inset-* от Capacitor (старые WebView не знают env()). */
       :root {
-        --ritm-safe-top: max(env(safe-area-inset-top, 0px), var(--ritm-tg-safe-top, 0px));
+        --ritm-safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px), var(--ritm-tg-safe-top, 0px));
         --ritm-top: calc(var(--ritm-safe-top) + var(--ritm-tg-content-top, 0px));
-        --ritm-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--ritm-tg-safe-bottom, 0px));
+        --ritm-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px), var(--ritm-tg-safe-bottom, 0px));
       }
       /* Экран на всю высоту за вычетом верхнего отступа (анкета, знакомство, загрузка) */
       .ritm-screen { min-height: calc(100vh - var(--ritm-top)) }
@@ -9072,7 +9084,9 @@ function PaySheet({ T, onClose, onPaid, pro, reason }) {
   const open = (url) => {
     const tg = tgApp();
     if (tg?.openLink) { tg.openLink(url); return; }
-    if (isCapacitorNative()) { openExternalLink(url); return; }
+    // В приложениях — системный браузер (в Windows-приложении window.open всегда «блокируется»:
+    // main.js сам открывает ссылку в браузере, и запасной переход в этом же окне был бы лишним)
+    if (isNativeShell()) { openExternalLink(url); return; }
     const w = window.open(url, "_blank", "noopener,noreferrer");
     if (!w) window.location.href = url;
   };
@@ -9747,6 +9761,8 @@ function HealthScreen({ T, st, up, openWellbeing, openRecalc }) {
   const weightDelta = weightEntries.length > 1 ? Math.round((weightEntries.at(-1).v - weightEntries[0].v) * 10) / 10 : 0;
 
   const native = isCapacitorNative();
+  // На Android шаги и вес приходят из Health Connect, на iPhone — из Apple Health
+  const healthName = (() => { try { return Capacitor.getPlatform() === "android" ? "Health Connect" : "Apple Health"; } catch (e) { return "Apple Health"; } })();
   const hk = st.healthKit || { connected: false, lastSyncAt: 0 };
   const [hkBusy, setHkBusy] = useState(false);
   const [hkError, setHkError] = useState(null);
@@ -9766,14 +9782,14 @@ function HealthScreen({ T, st, up, openWellbeing, openRecalc }) {
   return (
     <>
       <H1>Здоровье</H1>
-      <Muted className="mt-1 mb-4">Шаги, сон и самочувствие. Всё хранится только у тебя в Telegram.</Muted>
+      <Muted className="mt-1 mb-4">Шаги, сон и самочувствие — в одном месте.</Muted>
 
       {native && (
         <Card T={T} className="mb-3">
           <div className="flex items-center gap-3 mb-2">
             <Heart size={20} color={T.a} />
             <div className="flex-1">
-              <div className="font-semibold">Apple Health</div>
+              <div className="font-semibold">{healthName}</div>
               <Muted size={12}>
                 {hk.connected
                   ? `Подключено · синхронизация ${hk.lastSyncAt ? new Date(hk.lastSyncAt).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "ещё не было"}`
@@ -9784,7 +9800,7 @@ function HealthScreen({ T, st, up, openWellbeing, openRecalc }) {
           <Muted size={12} className="mb-3">Сон Здоровье не передаёт — этого не умеет используемый модуль, вноси его вручную, как и раньше. Тренировки не импортируются, чтобы не путать с отметками «выполнено» в приложении.</Muted>
           {hkError && <Muted size={12} className="mb-2" style={{ color: "#ff6b6b" }}>{hkError}</Muted>}
           <Ghost T={T} onClick={connectHealth} disabled={hkBusy}>
-            {hkBusy ? "Синхронизирую…" : hk.connected ? "Синхронизировать сейчас" : "Подключить Apple Health"}
+            {hkBusy ? "Синхронизирую…" : hk.connected ? "Синхронизировать сейчас" : `Подключить ${healthName}`}
           </Ghost>
         </Card>
       )}
@@ -9892,7 +9908,7 @@ function HealthScreen({ T, st, up, openWellbeing, openRecalc }) {
       {!(native && hk.connected) && (
         <Muted size={12} className="mt-4">
           {native
-            ? "Шаги можно подтягивать автоматически — подключи Apple Health в карточке выше."
+            ? `Шаги можно подтягивать автоматически — подключи ${healthName} в карточке выше.`
             : "Шагомер по датчикам телефона напрямую подключить нельзя — вводи шаги вручную или переноси из приложения-часов."}
         </Muted>
       )}
@@ -10520,6 +10536,38 @@ function InstallSheet({ T, onClose }) {
         <Muted size={12} className="mt-4">После установки войди через Telegram ещё раз: приложение на экране «Домой» хранит вход отдельно от Safari.</Muted>
       </>
     );
+  } else if (inst.android) {
+    body = (
+      <>
+        <Muted size={14} className="mb-4">Скачай приложение RITM для Android — иконка на главном экране, уведомления, тот же аккаунт, Pro и данные, что на сайте.</Muted>
+        <InstallSteps T={T} steps={[
+          [Download, <>Нажми «Скачать для Android» ниже</>],
+          [Smartphone, <>Открой скачанный файл и разреши установку из браузера</>],
+          [Check, <>Запусти RITM и войди через Telegram</>],
+        ]} />
+        <a href={ANDROID_APK_URL} className="mt-4 w-full rounded-2xl py-3.5 px-4 font-semibold flex items-center justify-center gap-2 ritm-press"
+          style={{ background: T.grad, color: T.on, textDecoration: "none" }}>
+          <Download size={18} /> Скачать для Android
+        </a>
+        {inst.canPrompt && <div className="mt-2"><Ghost T={T} onClick={doPrompt}>Или установить из браузера</Ghost></div>}
+      </>
+    );
+  } else if (inst.windows) {
+    body = (
+      <>
+        <Muted size={14} className="mb-4">Приложение RITM для Windows 10 и 11: отдельное окно, ярлык на рабочем столе, тот же аккаунт, Pro и данные, что на сайте.</Muted>
+        <InstallSteps T={T} steps={[
+          [Download, <>Нажми «Скачать для Windows» ниже</>],
+          [Monitor, <>Запусти файл — RITM установится сам</>],
+          [Check, <>Если Windows предупредит: «Подробнее» → «Выполнить в любом случае»</>],
+        ]} />
+        <a href={WINDOWS_APP_URL} className="mt-4 w-full rounded-2xl py-3.5 px-4 font-semibold flex items-center justify-center gap-2 ritm-press"
+          style={{ background: T.grad, color: T.on, textDecoration: "none" }}>
+          <Download size={18} /> Скачать для Windows
+        </a>
+        {inst.canPrompt && <div className="mt-2"><Ghost T={T} onClick={doPrompt}>Или установить из браузера</Ghost></div>}
+      </>
+    );
   } else if (inst.canPrompt) {
     body = (
       <>
@@ -10528,21 +10576,10 @@ function InstallSheet({ T, onClose }) {
         {result === "dismissed" && <Muted size={12} className="mt-2 text-center">Установка отменена — можно повторить в любой момент из меню браузера.</Muted>}
       </>
     );
-  } else if (inst.android) {
-    body = (
-      <>
-        <Muted size={14} className="mb-4">Открой сайт в Chrome — RITM установится как приложение с иконкой на главном экране.</Muted>
-        <InstallSteps T={T} steps={[
-          [MoreHorizontal, <>Нажми меню ⋮ в правом верхнем углу Chrome</>],
-          [Smartphone, <>Выбери «Установить приложение» (или «Добавить на главный экран»)</>],
-          [Check, <>Подтверди установку</>],
-        ]} />
-      </>
-    );
   } else {
     body = (
       <>
-        <Muted size={14} className="mb-4">На компьютере RITM ставится из Chrome, Edge или Яндекс Браузера и открывается в отдельном окне.</Muted>
+        <Muted size={14} className="mb-4">На компьютере RITM ставится из Chrome, Edge или Яндекс Браузера и открывается в отдельном окне. Для Windows есть и отдельное приложение — ritmru.ru, раздел «Скачать».</Muted>
         <InstallSteps T={T} steps={[
           [Monitor, <>Найди значок установки в правой части адресной строки</>],
           [Download, <>Нажми «Установить»</>],
@@ -10554,12 +10591,6 @@ function InstallSheet({ T, onClose }) {
   return (
     <Sheet T={T} title="Установить приложение" onClose={onClose}>
       {body}
-      {ANDROID_APK_URL && inst.android && !inst.installed && (
-        <a href={ANDROID_APK_URL} download className="mt-3 w-full rounded-2xl py-3 px-4 font-medium flex items-center justify-center gap-2 ritm-press ritm-hover"
-          style={{ border: `1px solid ${T.line}`, background: "rgba(255,255,255,0.035)", color: "#fff", textDecoration: "none" }}>
-          <Download size={16} /> Скачать APK для Android
-        </a>
-      )}
     </Sheet>
   );
 }
@@ -11687,6 +11718,7 @@ export default function App() {
         // (даже когда сайт закрыт), а друзья видят карточку прогресса так же, как из Mini App
         const timezone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow"; } catch { return "Europe/Moscow"; } })();
         registerReminders({ reminderData: { timezone, reminders: st.reminders || DEFAULT_REMINDERS, tasks, trainingByDay } });
+        cancelNativeReminders();
         touchUserApi(st.pro);
         publishSnapshotApi(buildFriendSnapshot(st, st.friendsPrivacy));
       } else if (isStandalone()) {
@@ -11780,10 +11812,9 @@ export default function App() {
   const norm = useMemo(() => (st.profile ? calcNutrition(st.profile) : null), [st.profile]);
   const todayKey = keyOf(new Date());
   // Все экраны видят Pro, если он оплачен или выдан навсегда
-  // Pro: навсегда по нику, оплачено (статус с сервера) или включено в старой версии приложения
-  // В отдельном приложении (iOS или Windows, не внутри Telegram) Pro включён сразу — платить себе незачем,
-  // а вся серверная оплата всё равно завязана на Telegram-аккаунт, которого тут нет.
-  const view = lifetimePro || serverPro.active || isStandalone() ? { ...st, pro: true } : st;
+  // Pro: навсегда по нику, оплачено (статус с сервера) или включено в старой версии приложения.
+  // В приложениях для iPhone, Android и Windows — так же: после входа через Telegram и оплаты.
+  const view = lifetimePro || serverPro.active ? { ...st, pro: true } : st;
   const todayFood = sumFood(st.food[todayKey] || []);
   const leftToday = norm ? { kcal: norm.kcal - todayFood.kcal, p: norm.protein - todayFood.p } : null;
 

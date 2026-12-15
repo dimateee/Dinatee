@@ -13,7 +13,7 @@ import {
   Download, Send, ArrowRight, ChevronDown, Wind, Sparkles, MessageCircle,
   Users, Sunrise, Droplets, Palette, Minus, Plus, LogIn, Trophy,
 } from "lucide-react";
-import { useInstall, ANDROID_APK_URL, inTelegram } from "./web.js";
+import { useInstall, ANDROID_APK_URL, WINDOWS_APP_URL, IPHONE_APP_URL, inTelegram } from "./web.js";
 import { RUB_PRICE, YEAR_SAVINGS_PCT, PRO_COMPARISON_ROWS, LEGAL_LINKS } from "./plans.js";
 import { CountUp, useInView, reducedMotion } from "./motion.jsx";
 import { goal } from "./analytics.js";
@@ -60,8 +60,9 @@ const FEATURES = [
 
 const FAQ = [
   ["Нужен ли Telegram?", "Вход на сайте — через Telegram-бота: так твой аккаунт, Pro и данные одни и те же в Mini App, на сайте и в приложении на телефоне. Без входа можно попробовать всё бесплатное — данные тогда хранятся только в этом браузере."],
+  ["Как установить на Android?", "Скачай RITM-Android.apk в разделе «Скачать» и открой файл — телефон попросит разрешить установку из браузера. Или открой сайт в Chrome и нажми «Установить» в меню ⋮."],
   ["Как установить на iPhone?", "Открой сайт в Safari, нажми «Поделиться» и выбери «На экран „Домой“». Появится иконка RITM, приложение будет открываться на весь экран — App Store не нужен."],
-  ["Как установить на Android?", "Открой сайт в Chrome и нажми «Установить» — на этой странице или в меню ⋮ браузера. RITM появится среди приложений с собственной иконкой."],
+  ["Есть приложение для компьютера?", "Да, для Windows: скачай RITM-Windows.exe в разделе «Скачать» и запусти. На Mac и Linux RITM ставится из Chrome — значок установки в адресной строке."],
   ["Как оплатить Pro?", "По СБП через Platega — из приложения банка в пару касаний. 150 ₽ за месяц или 1200 ₽ за год. Автоматических списаний нет: продлеваешь, только когда сам захочешь."],
   ["Pro, купленная в Telegram, работает на сайте?", "Да. Pro привязана к Telegram-аккаунту — она активна везде, где ты вошёл этим аккаунтом. И наоборот: оплатил на сайте — Pro уже есть в Mini App."],
   ["Друзья и чат работают на сайте?", "Да. После входа через Telegram на сайте и в приложении на телефоне доступны те же друзья, чат, совместные тренировки и общие цели, что и в Mini App — это один и тот же аккаунт."],
@@ -654,13 +655,16 @@ export default function Landing() {
     else if (href === "/app") goal("landing_open_app");
     else if (href === "#install") goal("landing_install_section");
     else if (href.startsWith("https://t.me/") && !href.includes("telegra.ph")) goal("landing_open_telegram");
+    else if (href === ANDROID_APK_URL) goal("landing_download", { platform: "android" });
+    else if (href === WINDOWS_APP_URL) goal("landing_download", { platform: "windows" });
+    else if (href === IPHONE_APP_URL) goal("landing_download", { platform: "iphone" });
   };
   const install = async () => {
     goal("landing_install_prompt");
     const r = await inst.prompt();
     if (r === "accepted") setInstallMsg("Готово! RITM появится среди приложений.");
   };
-  const nav = [["#features", "Возможности"], ["#demo", "Попробовать"], ["#progress", "Прогресс"], ["#pricing", "Цены"], ["#faq", "Вопросы"]];
+  const nav = [["#features", "Возможности"], ["#demo", "Попробовать"], ["#progress", "Прогресс"], ["#pricing", "Цены"], ["#install", "Скачать"], ["#faq", "Вопросы"]];
   const bentoTitles = new Set(["Силовые под твою цель", "Калории по фото", "Беговой план", "Прогресс и награды", "Друзья и чат", "Голосовой помощник", "Календарь и задачи"]);
   const restFeatures = FEATURES.filter(([, t]) => !bentoTitles.has(t));
   const feat = Object.fromEntries(FEATURES.map(([, t, text]) => [t, text]));
@@ -781,7 +785,7 @@ export default function Landing() {
           </div>
         </div>
       </header>
-      <MobileMenu open={menu} onClose={() => setMenu(false)} nav={[...nav, ["#install", "Установка"]]} />
+      <MobileMenu open={menu} onClose={() => setMenu(false)} nav={nav} />
 
       <main>
         {/* 1. Первый экран: сообщение + настоящий экран тренировки */}
@@ -791,7 +795,7 @@ export default function Landing() {
           <div className="relative max-w-7xl mx-auto px-4 sm:px-6 pt-28 sm:pt-32 pb-16 lg:pb-24 grid lg:grid-cols-[1.15fr_0.85fr] gap-12 lg:gap-8 items-center" style={{ zIndex: 2 }}>
             <div>
               <div className="rise inline-flex flex-wrap items-center gap-2 rounded-full px-3.5 py-1.5 mb-7 text-[13px]" style={{ "--d": ".05s", background: "rgba(255,255,255,.05)", border: `1px solid ${C.line}`, color: "rgba(255,255,255,.85)" }}>
-                <span className="rounded-full" style={{ width: 7, height: 7, background: C.a, boxShadow: `0 0 10px ${C.a}` }} /> Сайт · Android · iPhone · Telegram
+                <span className="rounded-full" style={{ width: 7, height: 7, background: C.a, boxShadow: `0 0 10px ${C.a}` }} /> Сайт · Android · iPhone · Windows · Telegram
               </div>
               <h1 className="display rise" style={{ "--d": ".12s", fontSize: "clamp(54px, 8.4vw, 124px)", lineHeight: 0.86 }}>
                 Тренировки, питание и&nbsp;привычки&nbsp;— <span className="accent">в&nbsp;одном ритме</span>
@@ -801,7 +805,7 @@ export default function Landing() {
               </p>
               <div className="rise mt-8 flex flex-wrap gap-3" style={{ "--d": ".34s" }}>
                 <Btn href="/app?start=1" primary big>Начать бесплатно <ArrowRight size={18} /></Btn>
-                <Btn href="#demo" big>Попробовать подход</Btn>
+                <Btn href="#install" big><Download size={18} /> Скачать приложение</Btn>
               </div>
               <div className="rise mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-[14px]" style={{ "--d": ".42s", color: C.muted }}>
                 <span className="inline-flex items-center gap-1.5"><Check size={16} color={C.a} /> Бесплатно, без карты</span>
@@ -945,32 +949,37 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* 9. Установка */}
+        {/* 9. Скачать: приложения для Android, iPhone и Windows (файлы — в выпусках GitHub, см. APPS.md) */}
         <section id="install" className="max-w-7xl mx-auto px-4 sm:px-6 pb-24 scroll-mt-20">
-          <SectionTitle kicker="Установка" title={<>Поставь RITM <span className="accent">на&nbsp;телефон</span></>} sub="Без магазинов приложений: RITM ставится прямо с сайта, открывается на весь экран со своей иконкой и работает даже без интернета." />
+          <SectionTitle kicker="Скачать" title={<>RITM на&nbsp;телефоне <span className="accent">и&nbsp;компьютере</span></>} sub="Приложения для Android, iPhone и Windows — бесплатно, прямо с сайта, без магазинов приложений. Вход через Telegram, Pro и все данные — те же, что на сайте и в Mini App." />
           <div className="grid md:grid-cols-3 gap-4">
             <InstallCard icon={Smartphone} title="Android">
-              <Steps items={[[null, "Открой этот сайт в Chrome"], [Download, "Нажми «Установить» ниже или в меню ⋮ браузера"], [Check, "RITM появится среди приложений"]]} />
+              <Steps items={[[Download, "Скачай файл RITM-Android.apk"], [null, "Открой его и разреши установку из этого источника"], [Check, "RITM появится среди приложений"]]} />
               <div className="mt-6 flex flex-col gap-2">
                 {inst.installed ? (
                   <div className="inline-flex items-center gap-2 font-semibold" style={{ color: C.a }}><Check size={18} /> Уже установлено</div>
-                ) : inst.canPrompt ? (
-                  <Btn onClick={install} primary><Download size={17} /> Установить RITM</Btn>
                 ) : (
-                  <Btn href="/app"><ArrowRight size={17} /> Открыть веб-версию</Btn>
+                  <Btn href={ANDROID_APK_URL} primary><Download size={17} /> Скачать для Android</Btn>
                 )}
-                {ANDROID_APK_URL && <Btn href={ANDROID_APK_URL} download><Download size={17} /> Скачать APK</Btn>}
+                {!inst.installed && inst.canPrompt && inst.android && <Btn onClick={install}>Установить из браузера</Btn>}
                 {installMsg && <span className="text-[13px]" style={{ color: C.a }}>{installMsg}</span>}
+                <p className="text-[13px]" style={{ color: C.muted, lineHeight: 1.5 }}>Android 8 и новее. Телефон спросит, можно ли ставить приложения из браузера, — это нормально для файлов не из Google Play.</p>
               </div>
             </InstallCard>
             <InstallCard icon={Smartphone} title="iPhone">
               <Steps items={[[null, "Открой этот сайт в Safari"], [Share, "Нажми «Поделиться» внизу экрана"], [SquarePlus, "Выбери «На экран „Домой“» → «Добавить»"]]} />
-              <p className="mt-6 text-[13px]" style={{ color: C.muted, lineHeight: 1.5 }}>Если сайт открыт внутри Telegram или Instagram, сначала нажми «Открыть в Safari» — во встроенных браузерах этого пункта нет.</p>
+              <div className="mt-6 flex flex-col gap-2">
+                <Btn href="/app"><ArrowRight size={17} /> Открыть RITM</Btn>
+                <Btn href={IPHONE_APP_URL}><Download size={17} /> Скачать .ipa</Btn>
+                <p className="text-[13px]" style={{ color: C.muted, lineHeight: 1.5 }}>Без App Store проще всего — через «На экран „Домой“». Файл .ipa ставится только с компьютера через Sideloadly и твой Apple ID; бесплатная подпись действует 7 дней. Если сайт открыт в Telegram или Instagram, сначала нажми «Открыть в Safari».</p>
+              </div>
             </InstallCard>
-            <InstallCard icon={Monitor} title="Компьютер">
-              <Steps items={[[null, "Открой сайт в Chrome, Edge или Яндекс Браузере"], [Download, "Нажми значок установки в адресной строке"], [Check, "RITM откроется в отдельном окне"]]} />
-              <div className="mt-6">
-                {inst.canPrompt && !inst.android ? <Btn onClick={install} primary><Download size={17} /> Установить</Btn> : <Btn href="/app"><ArrowRight size={17} /> Открыть в браузере</Btn>}
+            <InstallCard icon={Monitor} title="Windows">
+              <Steps items={[[Download, "Скачай файл RITM-Windows.exe"], [null, "Запусти его — RITM установится сам"], [Check, "Ярлык появится на рабочем столе и в «Пуске»"]]} />
+              <div className="mt-6 flex flex-col gap-2">
+                <Btn href={WINDOWS_APP_URL} primary><Download size={17} /> Скачать для Windows</Btn>
+                {inst.canPrompt && !inst.android && <Btn onClick={install}>Mac или Linux: установить из браузера</Btn>}
+                <p className="text-[13px]" style={{ color: C.muted, lineHeight: 1.5 }}>Windows 10 и 11. Если появится «Windows защитила компьютер», нажми «Подробнее» → «Выполнить в любом случае»: так Windows встречает программы без платного сертификата. На Mac и Linux открой сайт в Chrome и нажми значок установки в адресной строке.</p>
               </div>
             </InstallCard>
           </div>
@@ -1012,11 +1021,11 @@ export default function Landing() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-12 pb-10 grid gap-10 md:grid-cols-[1.4fr_1fr_1fr]">
           <div>
             <Wordmark size={20} />
-            <p className="mt-4 max-w-md text-[14px]" style={{ color: C.muted, lineHeight: 1.6 }}>Тренировки, питание, задачи и привычки в одном приложении. Сайт, Android, iPhone и Mini App в Telegram — один аккаунт.</p>
+            <p className="mt-4 max-w-md text-[14px]" style={{ color: C.muted, lineHeight: 1.6 }}>Тренировки, питание, задачи и привычки в одном приложении. Сайт, Android, iPhone, Windows и Mini App в Telegram — один аккаунт.</p>
           </div>
           <nav className="flex flex-col gap-2.5 text-[14px]" aria-label="Разделы сайта">
             <div className="font-semibold mb-1 text-[13px]">Разделы</div>
-            {[...nav, ["#install", "Установка"]].map(([href, label]) => <a key={href} href={href} className="hover:text-white transition-colors" style={{ color: C.muted, textDecoration: "none" }}>{label}</a>)}
+            {nav.map(([href, label]) => <a key={href} href={href} className="hover:text-white transition-colors" style={{ color: C.muted, textDecoration: "none" }}>{label}</a>)}
           </nav>
           <nav className="flex flex-col gap-2.5 text-[14px]" aria-label="Документы">
             <div className="font-semibold mb-1 text-[13px]">Документы</div>

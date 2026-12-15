@@ -9,6 +9,9 @@ import { useEffect, useLayoutEffect, useState } from "react";
 // поэтому «мы в Telegram» определяем именно по initData, а не по наличию объекта.
 export const inTelegram = () => typeof window !== "undefined" && !!window.Telegram?.WebApp?.initData;
 export const tgApp = () => (inTelegram() ? window.Telegram.WebApp : null);
+// Приложение RITM для iPhone, Android или Windows: сайт открыт внутри него (см. capacitor.config.json
+// и electron/main.js). Ставить его «ещё раз» с сайта или скачивать незачем — такие кнопки прячем.
+export const inNativeApp = () => typeof window !== "undefined" && (!!window.RITM_ELECTRON || !!window.Capacitor?.isNativePlatform?.());
 
 // Полноэкранный режим Telegram (Bot API 8.0): поверх приложения сверху лежат статус-бар телефона
 // и кнопки Telegram «Закрыть» / «⌄ •••», снизу — полоска «домой». Их размеры Telegram присылает
@@ -53,9 +56,12 @@ export const isAndroid = () => typeof navigator !== "undefined" && /android/i.te
 // Во встроенных браузерах (Telegram, Instagram, VK) пункта нет — подсказываем открыть в Safari.
 export const isInAppBrowser = () => typeof navigator !== "undefined" && /(FBAN|FBAV|Instagram|Telegram|VKClient|Line\/|MicroMessenger)/i.test(navigator.userAgent);
 
-// Ссылка на APK для Android (по желанию). Собирается из сайта через pwabuilder.com — см. README,
-// раздел «Сайт и приложение». Пока пусто — на Android предлагается обычная установка из браузера.
-export const ANDROID_APK_URL = import.meta.env.VITE_ANDROID_APK_URL || "";
+// Файлы приложений. Короткие адреса /download/* ведут на последний выпуск в GitHub (public/_redirects),
+// а сами файлы собирает .github/workflows/apps.yml — см. APPS.md.
+export const ANDROID_APK_URL = import.meta.env.VITE_ANDROID_APK_URL || "/download/android";
+export const WINDOWS_APP_URL = import.meta.env.VITE_WINDOWS_APP_URL || "/download/windows";
+export const IPHONE_APP_URL = import.meta.env.VITE_IPHONE_APP_URL || "/download/iphone";
+export const isWindows = () => typeof navigator !== "undefined" && /windows/i.test(navigator.userAgent);
 
 /* ============ Сессия сайта ============ */
 const SESSION_KEY = "ritm-web-session";
@@ -141,10 +147,11 @@ export function useInstall() {
   const standalone = mounted && isStandaloneDisplay();
   return {
     standalone,
-    installed: mounted && (installed || standalone),
+    installed: mounted && (installed || standalone || inNativeApp()),
     canPrompt: mounted && !!deferredPrompt && !standalone,
     ios: mounted && isIOS(),
     android: mounted && isAndroid(),
+    windows: mounted && isWindows(),
     inApp: mounted && isInAppBrowser(),
     async prompt() {
       if (!deferredPrompt) return "unavailable";
@@ -161,10 +168,12 @@ export function useInstall() {
 }
 
 /* ============ Сервис-воркер ============ */
-// Только на сайте: внутри Telegram и в нативных сборках кеширование не нужно и может мешать обновлениям.
+// На сайте и в приложениях (они открывают тот же сайт — с воркером RITM запускается и без интернета).
+// Внутри Telegram кеширование не нужно и может мешать обновлениям. В приложении для iPhone
+// воркеры не поддерживаются — регистрация просто не удастся, это не ошибка.
 export function registerServiceWorker() {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
-  if (inTelegram() || window.RITM_ELECTRON || window.Capacitor?.isNativePlatform?.()) return;
+  if (inTelegram()) return;
   if (location.hostname === "localhost" && !import.meta.env.PROD) return;
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => { /* без офлайна — сайт всё равно работает */ });
