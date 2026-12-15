@@ -1,8 +1,23 @@
 {
   "appId": "com.ritm.app",
   "appName": "RITM",
-  "webDir": "dist",
+  "webDir": "native/www",
+  "server": {
+    "url": "https://ritmru.ru/app",
+    "errorPath": "offline.html"
+  },
+  "backgroundColor": "#000000",
   "ios": {
-    "contentInset": "automatic"
+    "contentInset": "never",
+    "backgroundColor": "#000000"
+  },
+  "android": {
+    "backgroundColor": "#000000"
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK",
+      "insetsHandling": "css"
+    }
   }
 }
