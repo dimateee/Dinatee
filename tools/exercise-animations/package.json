@@ -1,0 +1,17 @@
+{
+  "name": "ritm-exercise-animations",
+  "private": true,
+  "type": "module",
+  "description": "Генератор 3D-анимаций техники упражнений RITM (public/exercises/<id>/anim.mp4 + poster.jpg)",
+  "scripts": {
+    "preview": "node preview.mjs",
+    "render": "node render.mjs",
+    "install-videos": "node render.mjs --install"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

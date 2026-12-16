@@ -10,6 +10,7 @@ import {
   Users, UserPlus, BarChart3, ClipboardList,
   LogIn, LogOut, Smartphone, Share, Monitor, UserRound, Cloud, SquarePlus,
   ShoppingBasket, MapPin, Pill, LocateFixed, Route, Wallet, ExternalLink, Phone, Globe, ShieldAlert, Search, Trees, Shuffle, Pencil, Undo2,
+  Play, Pause,
 } from "lucide-react";
 import { Capacitor } from "@capacitor/core";
 import { LocalNotifications } from "@capacitor/local-notifications";
@@ -24,7 +25,7 @@ import {
   RUB_PRICE, YEAR_SAVINGS_PCT, PRO_COMPARISON_ROWS,
   FREE_SCANS, FREE_HABITS, FREE_WORKOUTS, FREE_HISTORY, FREE_ASSISTANT, FREE_VOICE_LOGS,
 } from "./plans.js";
-import { CountUp, observeReveal } from "./motion.jsx";
+import { CountUp, observeReveal, reducedMotion } from "./motion.jsx";
 import CoachMode from "./CoachMode.jsx";
 import { goal, goalOnce } from "./analytics.js";
 import { speechErrorMessage } from "./voiceAssistant.js";
@@ -3613,8 +3614,10 @@ function ExerciseRow({ T, it, idx, onClick }) {
   const c = MUSCLE_COLORS[e.group] || T.a;
   return (
     <Card T={T} onClick={onClick} className="flex items-center gap-3">
-      <span className="rounded-full flex-shrink-0" style={{ width: 8, height: 8, background: c, boxShadow: `0 0 8px ${c}99` }} />
       <span style={{ fontFamily: DISPLAY, fontSize: 13, color: MUTED, width: 16 }}>{idx + 1}</span>
+      {exAnimId(it.id)
+        ? <ExerciseThumb exId={it.id} />
+        : <span className="rounded-full flex-shrink-0" style={{ width: 8, height: 8, background: c, boxShadow: `0 0 8px ${c}99` }} />}
       <div className="flex-1 min-w-0">
         <div className="font-semibold">{e.name}</div>
         <Muted size={13}>
@@ -3826,82 +3829,76 @@ function ExercisePose({ T, e }) {
   return <Pose T={T} color={color} timing={timing} anim={anim} />;
 }
 
-/* ============ Фото с правильной техникой вместо рисованной позы ============
-   Для части упражнений рисованная поза (выше) заменяется парой реальных фото
-   (старт/финал движения), которые зацикленно перетекают друг в друга в ритме
-   темпа — получается «гифка» живого человека с правильной техникой, а не
-   геометрическая фигурка. Источник фото — открытый датасет free-exercise-db
-   (лицензия Unlicense, общественное достояние, атрибуция не обязательна, но
-   она указана в README). Датасет содержит не видео, а две статичные фотографии
-   на упражнение — крайние точки движения; анимация строится тем же способом,
-   что и TempoBar/ExercisePose: 0%→p1% первая фотография растворяется во вторую
-   (фаза «вниз»), p1%→p2% пауза на второй (фаза «удержание»), p2%→100% снова
-   первая (фаза «вверх») — те же проценты, что в tempoTiming(e). Фото лежат в
-   public/exercises/<id>/{0,1}.jpg, где <id> — ключ EX; подобрано вручную только
-   для упражнений, где в датасете нашлась точная или очень близкая по технике
-   пара (через сопоставление названий и основных мышц) — для остальных (например
-   «отжимания уголком», «птица-собака», «стульчик у стены», «алмазные отжимания»)
-   подходящей реальной пары не нашлось, и экран автоматически падает обратно на
-   рисованную ExercisePose, чтобы не показывать мышцу без реального движения. */
-const EX_PHOTO_IDS = new Set([
-  "squat", "bench", "rdl", "row", "ohp", "pulldown", "lunge", "plank", "crunch", "pushup",
-  "bwsquat", "glute", "superman", "raise", "calfraise", "dbSquat", "dbRdl", "dbRow", "dbPress",
-  "kbGoblet", "kbSwing", "kbRow", "kbFloorPress", "kbPress", "deadlift", "frontSquat", "legPress",
-  "hipThrust", "inclineBench", "closeGripBench", "cableRow", "facePull", "barbellCurl",
-  "tricepPushdown", "barbellShrug", "legExtension", "legCurl", "hyperextension", "cableCrunch",
-  "declinePushup", "splitSquatBW", "sidePlank", "mountainClimbers", "gluteBridgeSingle",
-  "kbDeadlift", "kbThruster",
-]);
+/* ============ 3D-анимация техники (как в Hevy) ============
+   У каждого упражнения из EX есть короткий зацикленный ролик: человек выполняет движение,
+   рабочие мышцы подсвечены (основные — ярко-оранжевым, вспомогательные — бледнее).
+   Ролики свои, без чужих моделей и лицензий: их рисует генератор tools/exercise-animations
+   (three.js — процедурная фигура, тренажёры и снаряды из простых форм) и сохраняет
+   в public/exercises/<id>/anim.mp4 и poster.jpg (~40 КБ и ~6 КБ). Без сети или при ошибке
+   видео остаётся постер; у своих упражнений (их нет в EX) — рисованная поза ExercisePose. */
+const ANIM_BG = "#f4f5f7"; // фон роликов — светлая «студия»; совпадает с фоном самих кадров
+const exAnimId = (id) => (id && Object.prototype.hasOwnProperty.call(EX, id) ? id : null);
 
-function ExercisePhoto({ T, e, exId, color }) {
-  const timing = tempoTiming(e);
-  const anim = `exphoto_${exId}`;
+function ExerciseAnimation({ T, e, exId }) {
+  const ref = useRef(null);
+  const [paused, setPaused] = useState(false);
+  const [broken, setBroken] = useState(false);
   const base = `/exercises/${exId}`;
+  useEffect(() => {
+    setBroken(false);
+    const v = ref.current;
+    if (!v) return;
+    // React не всегда ставит атрибут muted до старта — без него iOS/Telegram не дают автозапуск
+    v.muted = true; v.defaultMuted = true;
+    // При «уменьшить движение» в системе ролик не стартует сам — только по кнопке
+    if (reducedMotion()) { v.pause(); setPaused(true); return; }
+    const p = v.play();
+    if (p && typeof p.catch === "function") p.catch(() => setPaused(true));
+  }, [exId]);
+  const toggle = () => {
+    const v = ref.current;
+    if (!v) return;
+    if (v.paused) { const p = v.play(); if (p && typeof p.catch === "function") p.catch(() => {}); } else v.pause();
+  };
   return (
-    // Пропорции кадра 3:2 (как у самих фото) вместо фиксированной высоты: раньше на широком экране
-    // блок растягивался в ширину, а высота оставалась 180 px — человек превращался в узкую полоску.
-    <div style={{ position: "relative", width: "100%", aspectRatio: "3 / 2", maxHeight: "min(46vh, 380px)", borderRadius: 18, overflow: "hidden", border: `1px solid ${T.line}`, background: "#000", animation: "fade .35s ease-out" }}>
-      {!timing.isTime && (
-        <style>{`
-          @keyframes ${anim}_a { 0%{opacity:1} ${timing.p1}%{opacity:0} ${timing.p2}%{opacity:0} 100%{opacity:1} }
-          @keyframes ${anim}_b { 0%{opacity:0} ${timing.p1}%{opacity:1} ${timing.p2}%{opacity:1} 100%{opacity:0} }
-        `}</style>
+    <div style={{ position: "relative", width: "100%", aspectRatio: "3 / 2", maxHeight: "min(46vh, 380px)", borderRadius: 18, overflow: "hidden", border: `1px solid ${T.line}`, background: ANIM_BG, animation: "fade .35s ease-out" }}>
+      {broken ? (
+        <img src={`${base}/poster.jpg`} alt={e.name} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+      ) : (
+        <video
+          key={exId} ref={ref} src={`${base}/anim.mp4`} poster={`${base}/poster.jpg`}
+          loop muted playsInline preload="auto" disablePictureInPicture
+          aria-label={`Техника: ${e.name}`}
+          onError={() => setBroken(true)} onPlay={() => setPaused(false)} onPause={() => setPaused(true)}
+          style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+        />
       )}
-      <img
-        src={`${base}/0.jpg`}
-        alt={e.name}
-        style={{
-          position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 30%",
-          opacity: timing.isTime ? 1 : undefined,
-          animation: timing.isTime ? "none" : `${anim}_a ${timing.total}s ease-in-out infinite`,
-        }}
-      />
-      <img
-        src={`${base}/1.jpg`}
-        alt=""
-        style={{
-          position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 30%",
-          opacity: timing.isTime ? 0 : undefined,
-          animation: timing.isTime ? "none" : `${anim}_b ${timing.total}s ease-in-out infinite`,
-        }}
-      />
-      <div
-        style={{
-          position: "absolute", inset: 0, borderRadius: 16, pointerEvents: "none",
-          boxShadow: `inset 0 0 0 2px ${color}bb, inset 0 -40px 30px -20px rgba(0,0,0,.55)`,
-          animation: timing.isTime ? "breathe 3s ease-in-out infinite" : "none",
-        }}
-      />
+      {!broken && (
+        <button type="button" onClick={toggle} aria-label={paused ? "Запустить анимацию" : "Поставить анимацию на паузу"}
+          className="absolute flex items-center justify-center"
+          style={{ left: 10, bottom: 10, width: 34, height: 34, borderRadius: 999, background: "rgba(20,22,26,.55)", color: "#fff", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)" }}>
+          {paused ? <Play size={15} fill="#fff" /> : <Pause size={15} fill="#fff" />}
+        </button>
+      )}
     </div>
   );
 }
 
-// Развилка «фото с реальной техникой» / «рисованная поза»: если для конкретного
-// упражнения (exId — ключ EX) есть проверенная пара фото, показываем её, иначе —
-// старую позу по группе мышц (ExercisePose), чтобы покрыть все 50+ упражнений.
+// Маленькая картинка упражнения для списков (кадр из той же анимации)
+function ExerciseThumb({ exId, size = 52 }) {
+  const id = exAnimId(exId);
+  if (!id) return null;
+  return (
+    <img src={`/exercises/${id}/poster.jpg`} alt="" aria-hidden="true" loading="lazy" decoding="async"
+      width={size} height={Math.round(size * 2 / 3)}
+      className="flex-shrink-0" style={{ width: size, height: Math.round(size * 2 / 3), borderRadius: 10, objectFit: "cover", background: ANIM_BG }} />
+  );
+}
+
+// Анимация упражнения, если она есть, иначе — рисованная поза по группе мышц
 function ExerciseMedia({ T, e, exId }) {
-  const color = MUSCLE_COLORS[e.group] || T.a;
-  if (exId && EX_PHOTO_IDS.has(exId)) return <ExercisePhoto T={T} e={e} exId={exId} color={color} />;
+  const id = exAnimId(exId);
+  if (id) return <ExerciseAnimation T={T} e={e} exId={id} />;
   return <ExercisePose T={T} e={e} />;
 }
 
@@ -4789,6 +4786,7 @@ function ExercisePickerSheet({ T, profile, onPick, onClose }) {
           <div className="flex flex-col gap-2 no-scrollbar" style={{ maxHeight: 380, overflowY: "auto" }}>
             {list.map(([id, e]) => (
               <Card key={id} T={T} onClick={() => addBuiltin(id)} className="flex items-center gap-3" style={{ padding: "10px 14px" }}>
+                <ExerciseThumb exId={id} size={60} />
                 <div className="flex-1 min-w-0">
                   <div className="font-medium truncate">{e.name}</div>
                   <Muted size={12}>{e.muscles}</Muted>
@@ -4914,6 +4912,7 @@ function ExerciseSheet({ T, item, range, history, pro, onClose, onSave }) {
         <Muted size={13}>{e.muscles || "Своё упражнение"}</Muted>
         {e.cat && <span className="rounded-full px-2" style={{ fontSize: 11, border: `1px solid ${T.line}`, color: MUTED }}>{e.cat === "base" ? "База" : "Изоляция"} · {GROUP_LABEL[e.group]}</span>}
       </div>
+      {exAnimId(item.id) && <div className="mt-4"><ExerciseAnimation T={T} e={e} exId={item.id} /></div>}
 
       <div className="flex gap-5 items-stretch mt-5">
         <TempoBar T={T} e={e} />

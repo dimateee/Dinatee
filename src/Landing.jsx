@@ -418,7 +418,20 @@ function WorkoutDemo() {
   const visible = useInView(ref, { threshold: 0.25 });
   const cycle = DEMO.down + DEMO.pause + DEMO.up;
 
-  // Подпись темпа синхронно с анимацией (CSS-анимация идёт тот же цикл в `cycle` секунд)
+  // Подпись темпа синхронно с анимацией (CSS-анимация и ролик идут тот же цикл в `cycle` секунд)
+  const demoVideo = useRef(null);
+  useEffect(() => {
+    const v = demoVideo.current;
+    if (!v) return undefined;
+    if (phase !== "set" || !visible) { v.pause(); return undefined; }
+    v.muted = true;
+    if (!reducedMotion()) {
+      try { v.currentTime = 0; } catch { /* ролик ещё не загружен — начнёт с нуля и так */ }
+      const p = v.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    }
+    return undefined;
+  }, [phase, set, visible]);
   useEffect(() => {
     if (phase !== "set" || !visible) return undefined;
     const t0 = performance.now();
@@ -475,9 +488,10 @@ function WorkoutDemo() {
             <div style={{ fontFamily: DISPLAY, fontWeight: 800, fontSize: 40, letterSpacing: "-0.03em", textShadow: "0 0 24px rgba(198,255,61,.35)" }}>{fmtKg(weight)} кг</div>
             <div style={{ fontSize: 13, color: C.muted }}>цель {DEMO.lo}–{DEMO.hi} повторов до отказа</div>
           </div>
-          <div className="relative mt-4 rounded-[20px] overflow-hidden" style={{ aspectRatio: "3 / 2", background: "#111", border: `1px solid ${C.line}` }}>
-            <img src="/exercises/inclineBench/0.jpg" alt="Жим на наклонной скамье: штанга вверху" className="absolute inset-0 w-full h-full object-cover" loading="lazy" />
-            <img src="/exercises/inclineBench/1.jpg" alt="" aria-hidden="true" className={`absolute inset-0 w-full h-full object-cover ${visible ? "demo-photo" : ""}`} style={{ "--cycle": `${cycle}s`, opacity: 0 }} loading="lazy" />
+          <div className="relative mt-4 rounded-[20px] overflow-hidden" style={{ aspectRatio: "3 / 2", background: "#f4f5f7", border: `1px solid ${C.line}` }}>
+            {/* Тот же 3D-ролик техники, что в приложении, но в темпе демо (вниз 3 с, пауза 1 с, вверх 1 с) */}
+            <video ref={demoVideo} src="/video/demo-exercise.mp4" poster="/video/demo-exercise.jpg" muted loop playsInline preload="none" disablePictureInPicture
+              aria-label="Жим штанги на наклонной скамье: анимация техники" className="absolute inset-0 w-full h-full object-contain" />
             <div className="absolute left-3 bottom-3 top-3 rounded-full overflow-hidden" style={{ width: 8, background: "rgba(0,0,0,.45)" }}>
               <div className={`absolute left-0 right-0 bottom-0 top-0 ${visible ? "demo-bar" : ""}`} style={{ "--cycle": `${cycle}s`, background: C.grad, transformOrigin: "bottom" }} />
             </div>
@@ -737,10 +751,8 @@ export default function Landing() {
         .in > .accent-bar { transform: scaleY(1) }
 
         /* Демо тренировки */
-        @keyframes demoPhoto { 0% { opacity: 0 } 60% { opacity: 1 } 80% { opacity: 1 } 100% { opacity: 0 } }
         @keyframes demoBar { 0% { transform: scaleY(1) } 60% { transform: scaleY(.18) } 80% { transform: scaleY(.18) } 100% { transform: scaleY(1) } }
         @keyframes demoTick { from { opacity: 0; transform: translateY(40%) } to { opacity: 1; transform: none } }
-        .demo-photo { animation: demoPhoto var(--cycle) linear infinite }
         .demo-bar { animation: demoBar var(--cycle) linear infinite }
         .demo-tick { display: inline-block; animation: demoTick .25s cubic-bezier(.2,.8,.2,1) both }
         .demo-in { animation: rise .45s ease-out both }
