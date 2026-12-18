@@ -13,7 +13,13 @@ const apiStart = server.indexOf('// ---------- API ----------');
 const apiEnd = server.indexOf('// ---------- статика ----------');
 if (apiStart < 0 || apiEnd < 0) throw new Error('Не найдены границы API в server.js');
 const apiCode = server.slice(apiStart, apiEnd);
-const photos = JSON.parse(read('seed.json')).photos || [];
+const seed = JSON.parse(read('seed.json'));
+const photos = seed.photos || [];
+const schedule = seed.schedule || [];
+// каталог методички: в демо текст файлов урезан, чтобы страница оставалась лёгкой
+let metod = { items: [] };
+try { metod = JSON.parse(read('public/metodichka/index.json')); } catch {}
+metod.items = (metod.items || []).map(m => ({ ...m, text: (m.text || '').slice(0, 4000) }));
 const logoFile = fs.existsSync(path.join(__dirname, 'logo-small.jpg')) ? path.join(__dirname, 'logo-small.jpg') : path.join(root, 'public/logo.jpg');
 const logo = 'data:image/jpeg;base64,' + fs.readFileSync(logoFile).toString('base64');
 
@@ -44,7 +50,7 @@ function currentUser(req) {
   return s ? db.users.find(u => u.id === s.userId) || null : null;
 }
 
-const DEMO_KEY = 'vsks-demo-db-v2';
+const DEMO_KEY = 'vsks-demo-db-v3';
 function dayStr(offset) { const d = new Date(); d.setDate(d.getDate() + offset);
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function seedDb() {
@@ -61,11 +67,11 @@ function seedDb() {
   const f = users.filter(u => u.role === 'member').map(u => u.id);
   const att = pattern => Object.fromEntries(f.map((uid, i) => [uid, pattern[i % pattern.length]]));
   const trainings = [
-    { id: 't1', date: dayStr(-14), time: '15:30', title: 'Узлы и страховка', place: 'Спортзал', description: 'Булинь, восьмёрка, прусик', attendance: att(['present', 'present', 'absent', 'present', 'excused', 'present']) },
-    { id: 't2', date: dayStr(-7), time: '15:30', title: 'Первая помощь: кровотечения', place: 'Кабинет ОБЖ', description: 'Жгут, давящая повязка', attendance: att(['present', 'present', 'present', 'absent', 'present', 'present']) },
-    { id: 't3', date: dayStr(-2), time: '16:00', title: 'Тренировка в ПСО', place: '205 ПСО', description: 'Работа со спасательным оборудованием', attendance: att(['present', 'excused', 'present', 'present', 'present', 'absent']) },
-    { id: 't4', date: dayStr(2), time: '15:30', title: 'СЛР на манекене', place: 'Спортзал', description: 'Взять форму и сменную обувь', attendance: {} },
-    { id: 't5', date: dayStr(9), time: '15:30', title: 'Водный этап: броски конца Александрова', place: 'Пруд у школы', description: '', attendance: {} },
+    { id: 't1', date: dayStr(-14), time: '16:10', title: 'Узлы и страховка', place: 'Спортзал', description: 'Булинь, восьмёрка, прусик', attendance: att(['present', 'present', 'absent', 'present', 'excused', 'present']) },
+    { id: 't2', date: dayStr(-7), time: '16:10', title: 'Первая помощь: кровотечения', place: 'Кабинет ОБЖ', description: 'Жгут, давящая повязка', attendance: att(['present', 'present', 'present', 'absent', 'present', 'present']) },
+    { id: 't3', date: dayStr(-2), time: '16:10', title: 'Тренировка в ПСО', place: '205 ПСО', description: 'Работа со спасательным оборудованием', attendance: att(['present', 'excused', 'present', 'present', 'present', 'absent']) },
+    { id: 't4', date: dayStr(2), time: '16:10', title: 'СЛР на манекене', place: 'Спортзал', description: 'Взять форму и сменную обувь', attendance: {} },
+    { id: 't5', date: dayStr(9), time: '16:10', title: 'Водный этап: броски конца Александрова', place: 'Пруд у школы', description: '', attendance: {} },
   ];
   const tres = st => Object.fromEntries(f.map((uid, i) => [uid, st[i % st.length]]).filter(([, v]) => v).map(([k, v]) => [k, { status: v, note: v === 'pass' ? '' : 'Пересдать на следующей неделе' }]));
   const tests = [
@@ -96,18 +102,22 @@ function seedDb() {
     { id: 'h1', title: 'Выучить узлы: булинь и восьмёрка', text: 'Отработать дома по 10 раз каждый, засечь время.', due: dayStr(3), createdAt: now, done: [f[1], f[3]] },
     { id: 'h2', title: 'Повторить алгоритм СЛР', text: 'Посмотреть памятку и рассказать алгоритм на следующем занятии.', due: dayStr(2), createdAt: now, done: [] },
   ];
-  return { users, sessions: {}, trainings, tests, competitions, messages, homework, photos: ${JSON.stringify(photos)} };
+  return { users, sessions: {}, trainings, tests, competitions, messages, homework, photos: ${JSON.stringify(photos)},
+    schedule: ${JSON.stringify(schedule)}, materials: [] };
 }
 let db;
 try { db = JSON.parse(localStorage.getItem(DEMO_KEY)); } catch {}
 if (!db || !db.users) db = seedDb();
+db.schedule = db.schedule || ${JSON.stringify(schedule)}; db.materials = db.materials || [];
 function saveDb() { try { localStorage.setItem(DEMO_KEY, JSON.stringify(db)); } catch {} }
 function resetDemo() { try { localStorage.removeItem(DEMO_KEY); localStorage.removeItem('token'); } catch {} location.hash = ''; location.reload(); }
 
 ${apiCode}
 
+const METOD = ${JSON.stringify(metod).replace(/</g, "\\u003c")};
 const realFetch = self.fetch.bind(self);
 self.fetch = async (url, opts = {}) => {
+  if (url === '/metodichka/index.json') return new Response(JSON.stringify(METOD), { status: 200, headers: { 'Content-Type': 'application/json' } });
   if (typeof url !== 'string' || !url.startsWith('/api/')) return realFetch(url, opts);
   const method = opts.method || 'GET';
   const pathname = url.split('?')[0];

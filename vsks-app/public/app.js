@@ -208,6 +208,7 @@ const TABS = [
   ['attendance', 'Посещаемость', 'check', 'Подготовка'],
   ['tests', 'Зачёты', 'award', 'Подготовка'],
   ['homework', 'Задание на дом', 'book', 'Подготовка'],
+  ['metodichka', 'Методичка', 'library', 'Подготовка'],
   ['calendar', 'Календарь', 'calendar', 'Соревнования'],
   ['competitions', 'Мероприятия', 'flag', 'Соревнования'],
   ['squad', 'Состав', 'users', 'Отряд'],
@@ -217,13 +218,14 @@ const TABS = [
 ];
 const PAGE_DESC = {
   admin: 'Быстрые действия, создание аккаунтов бойцам, общая сводка.',
-  schedule: 'Ближайшие занятия и мероприятия: дата, время, место, что взять с собой.',
+  schedule: 'Постоянные дни занятий и ближайшие две недели: время, место, план.',
   attendance: () => isStaff() ? 'Выберите занятие и отметьте каждого бойца: был, не был, уважительная причина.' : 'Ваши отметки по каждому занятию.',
   tests: () => isStaff() ? 'Нормативы и практические зачёты: выберите зачёт и отметьте результат.' : 'Ваши результаты по нормативам и комментарии инструктора.',
   homework: () => isStaff() ? 'Выдавайте задания и смотрите, кто выполнил.' : 'Задания от инструкторов. Отметьте выполненные галочкой.',
+  metodichka: 'Методический материал: презентации, первая помощь, альпинизм, пожары и другое. Поиск по названию и по тексту внутри файлов.',
   calendar: 'Соревнования и занятия на месяц. Нажмите на событие, чтобы открыть.',
   competitions: 'Сбор состава, утверждённая команда, тактика по этапам и обсуждение.',
-  squad: 'Участники отряда, их роли и звенья.',
+  squad: () => `Участники отряда, их роли и звенья. Всего: ${state.users.filter(u => !u.service).length}.`,
   photos: 'Папки с фотографиями занятий на Яндекс Диске.',
   help: 'Как зарегистрироваться, где что находится и что делать в каждом разделе.',
   profile: 'Ваши данные, смена пароля, Telegram и согласие на обработку данных.',
@@ -280,8 +282,8 @@ const reload = () => go(state.tab);
 
 // ---------- Главная ----------
 async function viewHome() {
-  const [{ trainings }, { competitions }, { homework }, { tests }] = await Promise.all([
-    api('GET', '/api/trainings'), api('GET', '/api/competitions'), api('GET', '/api/homework'), api('GET', '/api/tests')]);
+  const [{ trainings }, { competitions }, { homework }, { tests }, { schedule }] = await Promise.all([
+    api('GET', '/api/trainings'), api('GET', '/api/competitions'), api('GET', '/api/homework'), api('GET', '/api/tests'), api('GET', '/api/schedule')]);
   const me = state.user.id; const today = todayStr();
   const marked = trainings.filter(t => t.attendance[me]);
   const present = marked.filter(t => t.attendance[me] === 'present').length;
@@ -289,10 +291,25 @@ async function viewHome() {
   const testsPassed = tests.filter(t => (t.results[me] || {}).status === 'pass').length;
   const next = competitions.filter(c => c.date >= today);
   const openHw = homework.filter(hw => !hw.done.includes(me) && (!hw.due || hw.due >= today));
-  const nt = trainings.filter(t => t.date >= today).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')))[0];
+  const nowHM = new Date().toTimeString().slice(0, 5);
+  const nt = sessionsBetween(schedule, trainings, today, 21).find(x => x.date > today || !x.time || x.time >= nowHM);
   const hr = new Date().getHours();
   const hello = hr < 6 ? 'Доброй ночи' : hr < 12 ? 'Доброе утро' : hr < 18 ? 'Добрый день' : 'Добрый вечер';
   const firstName = state.user.name.split(' ').slice(-1)[0];
+  // командиру и инструкторам — сводка по отряду, а не личная статистика
+  function staffTiles() {
+    const marks = trainings.filter(t => t.date <= today).flatMap(t => Object.values(t.attendance));
+    const pres = marks.filter(v => v === 'present').length;
+    const sp = marks.length ? Math.round(pres / marks.length * 100) : null;
+    const res = tests.flatMap(t => Object.values(t.results));
+    const passed = res.filter(r => r.status === 'pass').length;
+    const activeHw = homework.filter(hw => !hw.due || hw.due >= today);
+    const lastT = trainings.filter(t => t.date <= today).sort((a, b) => b.date.localeCompare(a.date))[0];
+    return h('div', { class: 'tiles' },
+      tile('t-blue', 'check', 'Посещаемость отряда', sp === null ? '—' : sp + '%', lastT ? `последнее занятие: ${fmtDate(lastT.date)}` : 'отметок пока нет', 'attendance', sp === null ? undefined : sp),
+      tile('t-violet', 'award', 'Зачёты', tests.length, res.length ? `сдано ${passed} из ${res.length} попыток` : 'результатов пока нет', 'tests'),
+      tile('t-orange', 'book', 'Задания', activeHw.length, activeHw.length ? 'активных заданий' : 'активных заданий нет', 'homework'));
+  }
   const tile = (cls, ic, label, value, sub, tab, bar) => h('button', { class: 'tile ' + cls, onclick: () => go(tab) },
     h('span', { class: 'tile-ico' }, icon(ic)), h('span', { class: 'tile-label' }, label), h('span', { class: 'stat' }, value),
     bar !== undefined ? h('span', { class: 'bar' }, h('i', { style: `width:${bar}%` })) : null,
@@ -307,7 +324,7 @@ async function viewHome() {
           next[0] ? h('button', { class: 'btn accent', onclick: () => openCompetition(next[0].id) }, 'Открыть') : null,
           h('button', { class: 'btn onDark', onclick: () => go('schedule') }, 'Расписание'))),
       art('helicopter', 'hero-art')),
-    h('div', { class: 'tiles' },
+    isStaff() ? staffTiles() : h('div', { class: 'tiles' },
       tile('t-blue', 'check', 'Посещаемость', pct === null ? '—' : pct + '%', `${present} из ${marked.length} занятий`, 'attendance', pct === null ? undefined : pct),
       tile('t-violet', 'award', 'Зачёты', `${testsPassed}/${tests.length}`, 'сдано', 'tests', tests.length ? testsPassed / tests.length * 100 : 0),
       tile('t-orange', 'book', 'Задания', openHw.length, openHw[0] ? 'не выполнено: ' + openHw[0].title : 'всё выполнено', 'homework')),
@@ -315,14 +332,14 @@ async function viewHome() {
       h('div', { class: 'card' },
         h('div', { class: 'spread' }, h('h3', {}, 'Следующее занятие'), h('button', { class: 'btn ghost sm', onclick: () => go('schedule') }, 'Всё расписание')),
         nt ? h('div', { class: 'event' }, dateBadge(nt.date), h('div', {}, h('b', {}, nt.title),
-          h('div', { class: 'muted small' }, [nt.time, nt.place].filter(Boolean).join(' · ')),
+          h('div', { class: 'muted small' }, [nt.date === today ? 'Сегодня' : WD[weekdayOf(nt.date)], nt.time, nt.place].filter(Boolean).join(' · ')),
           nt.description ? h('div', { class: 'small', style: 'margin-top:4px' }, nt.description) : null))
           : empty('Занятий в расписании нет', 'clock')),
       h('div', { class: 'card' },
         h('div', { class: 'spread' }, h('h3', {}, 'Соревнования и мероприятия'), h('button', { class: 'btn ghost sm', onclick: () => go('calendar') }, 'Календарь')),
         next.length ? next.slice(0, 4).map(c => h('div', { class: 'event clickable', onclick: () => openCompetition(c.id) }, dateBadge(c.date),
           h('div', { style: 'flex:1' }, h('b', {}, c.title), h('div', { class: 'muted small' }, KIND[c.kind] || '', c.place ? ' · ' + c.place : '')),
-          signupPill(c.signups[me])))
+          state.user.service ? h('span', { class: 'pill grey' }, `едут: ${Object.values(c.signups || {}).filter(v => v === 'yes').length}`) : signupPill(c.signups[me])))
           : empty('Пока ничего не запланировано', 'flag'))));
 }
 function dateBadge(d) {
@@ -344,7 +361,7 @@ function signupPill(s) {
 
 // ---------- Посещаемость ----------
 async function viewAttendance() {
-  const { trainings } = await api('GET', '/api/trainings');
+  const [{ trainings }, { schedule }] = await Promise.all([api('GET', '/api/trainings'), api('GET', '/api/schedule')]);
   const me = state.user.id;
   const wrap = h('div', {});
   if (!isStaff()) {
@@ -355,20 +372,29 @@ async function viewAttendance() {
     return wrap;
   }
   // командир / инструктор
-  const addForm = h('form', { class: 'card', onsubmit: safe(async e => {
+  const addForm = h('form', { onsubmit: safe(async e => {
       e.preventDefault(); const d = formData(e.target);
       const { training } = await api('POST', '/api/trainings', d); state.openTraining = training.id; toast('Занятие создано'); reload();
     }) },
-    h('h3', {}, 'Новое занятие'),
-    h('div', { class: 'grid', style: 'gap:8px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))' },
+    h('div', { class: 'grid', style: 'gap:8px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:4px' },
       field('Дата', h('input', { type: 'date', name: 'date', required: true, value: todayStr() })),
+      field('Время', h('input', { type: 'time', name: 'time', value: '16:10' })),
       field('Тема', h('input', { type: 'text', name: 'title', placeholder: 'Тренировка' })),
       field('Место', h('input', { type: 'text', name: 'place', placeholder: 'Спортзал / 205 ПСО' }))),
     h('button', { class: 'btn', type: 'submit' }, 'Создать и отметить'));
-  wrap.append(h('h2', {}, 'Посещаемость'), addForm);
+  const todayRegular = sessionsBetween(schedule, trainings, todayStr(), 1).filter(x => x.regular);
+  wrap.append(h('h2', {}, 'Посещаемость'),
+    ...todayRegular.map(x => h('div', { class: 'card today-card' },
+      h('div', {}, h('b', {}, `Сегодня по расписанию: ${x.title}, ${x.time}`), h('div', { class: 'muted small' }, 'Нажмите, чтобы создать занятие и сразу отметить присутствующих.')),
+      h('button', { class: 'btn accent', onclick: safe(async () => {
+        const { training } = await api('POST', '/api/trainings', { date: x.date, time: x.time, title: x.title, place: x.place || '' });
+        state.openTraining = training.id; toast('Занятие создано'); reload(); }) }, 'Начать отметку'))),
+    h('details', { class: 'card upload' }, h('summary', {}, icon('plus'), h('b', {}, 'Другое занятие'), h('span', { class: 'muted small' }, ' — не по расписанию или за прошедший день')),
+      h('div', { style: 'margin-top:12px' }, addForm)));
 
-  if (!trainings.length) { wrap.append(empty('Создайте первое занятие')); return wrap; }
-  const selId = trainings.some(t => t.id === state.openTraining) ? state.openTraining : trainings[0].id;
+  if (!trainings.length) { wrap.append(empty('Отмеченных занятий пока нет', 'check')); return wrap; }
+  const lastPast = trainings.filter(x => x.date <= todayStr()).sort((a, b) => b.date.localeCompare(a.date))[0];
+  const selId = trainings.some(t => t.id === state.openTraining) ? state.openTraining : (lastPast || trainings[0]).id;
   const t = trainings.find(x => x.id === selId);
   const select = h('select', { onchange: e => { state.openTraining = e.target.value; reload(); } },
     trainings.map(x => h('option', { value: x.id, selected: x.id === selId }, `${fmtDate(x.date)} — ${x.title}`)));
@@ -422,7 +448,7 @@ function resultPill(s) {
 
 // ---------- Календарь ----------
 async function viewCalendar() {
-  const [{ competitions }, { trainings }] = await Promise.all([api('GET', '/api/competitions'), api('GET', '/api/trainings')]);
+  const [{ competitions }, { trainings }, { schedule }] = await Promise.all([api('GET', '/api/competitions'), api('GET', '/api/trainings'), api('GET', '/api/schedule')]);
   if (!state.calMonth) { const d = new Date(); state.calMonth = [d.getFullYear(), d.getMonth()]; }
   const [y, m] = state.calMonth;
   const shift = k => () => { const d = new Date(y, m + k, 1); state.calMonth = [d.getFullYear(), d.getMonth()]; reload(); };
@@ -436,7 +462,8 @@ async function viewCalendar() {
     cells.push(h('div', { class: 'day' + (d.getMonth() !== m ? ' out' : '') + (ds === todayStr() ? ' today' : '') },
       h('div', {}, d.getDate()),
       competitions.filter(c => c.date === ds).map(c => h('button', { class: 'ev', title: c.title, onclick: () => openCompetition(c.id) }, c.title)),
-      trainings.filter(t => t.date === ds).map(t => h('button', { class: 'ev tr', title: t.title, onclick: () => go('attendance') }, t.title))));
+      sessionsBetween(schedule, trainings, ds, 1).map(x => h('button', { class: 'ev tr' + (x.regular ? ' reg' : ''), title: `${x.title} ${x.time}`,
+        onclick: () => go(x.regular ? 'schedule' : 'attendance') }, (x.time ? x.time + ' ' : '') + x.title))));
   }
   const monthStr = `${y}-${String(m + 1).padStart(2, '0')}`;
   const inMonth = competitions.filter(c => c.date.startsWith(monthStr));
@@ -732,41 +759,205 @@ async function viewProfile() {
 }
 
 // ---------- Расписание ----------
-function trainingForm(t) {
-  editModal(t ? 'Изменить занятие' : 'Новое занятие в расписании', [
-    { name: 'date', label: 'Дата', type: 'date', required: true, value: t ? t.date : todayStr() },
-    { name: 'time', label: 'Время', type: 'time', value: t && t.time },
-    { name: 'title', label: 'Тема', value: t && t.title, placeholder: 'Тренировка: узлы' },
-    { name: 'place', label: 'Место', value: t && t.place, placeholder: 'Спортзал / 205 ПСО' },
-    { name: 'description', label: 'Что взять / план занятия', type: 'textarea', value: t && t.description },
+const WD = ['', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
+const WD_SHORT = ['', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const dstr = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const weekdayOf = ds => (new Date(ds + 'T00:00:00').getDay() + 6) % 7 + 1;
+const addDays = (ds, n) => { const d = new Date(ds + 'T00:00:00'); d.setDate(d.getDate() + n); return dstr(d); };
+// Занятия на период: постоянное расписание + разовые занятия (разовое в то же время заменяет постоянное)
+function sessionsBetween(schedule, trainings, from, days) {
+  const out = [];
+  for (let i = 0; i < days; i++) {
+    const ds = addDays(from, i);
+    const explicit = trainings.filter(t => t.date === ds);
+    for (const r of schedule.filter(r => r.weekday === weekdayOf(ds))) {
+      if (!explicit.some(t => (t.time || '') === r.time)) out.push({ date: ds, time: r.time, title: r.title || 'Тренировка', place: r.place, regular: true });
+    }
+    for (const t of explicit) out.push({ date: ds, time: t.time || '', title: t.title, place: t.place, description: t.description, training: t });
+  }
+  return out.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+}
+function trainingForm(t, preset) {
+  const v = t || preset || {};
+  editModal(t ? 'Изменить занятие' : preset ? 'План занятия' : 'Разовое занятие', [
+    { name: 'date', label: 'Дата', type: 'date', required: true, value: v.date || todayStr() },
+    { name: 'time', label: 'Время', type: 'time', value: v.time || '' },
+    { name: 'title', label: 'Тема', value: v.title || '', placeholder: 'Тренировка: узлы' },
+    { name: 'place', label: 'Место', value: v.place || '', placeholder: 'Спортзал' },
+    { name: 'description', label: 'Что взять / план занятия', type: 'textarea', value: v.description || '' },
   ], async d => { if (t) await api('PATCH', `/api/trainings/${t.id}`, d); else await api('POST', '/api/trainings', d); toast('Сохранено'); });
 }
+function scheduleForm(r) {
+  editModal(r ? 'Изменить день расписания' : 'Добавить день в расписание', [
+    { name: 'weekday', label: 'День недели', type: 'select', value: String(r ? r.weekday : 1), options: WD.slice(1).map((n, i) => [String(i + 1), n]) },
+    { name: 'time', label: 'Время начала', type: 'time', required: true, value: r ? r.time : '16:10' },
+    { name: 'title', label: 'Название', value: r ? r.title : 'Тренировка' },
+    { name: 'place', label: 'Место', value: r ? r.place : '', placeholder: 'Спортзал' },
+  ], async d => { if (r) await api('PATCH', `/api/schedule/${r.id}`, d); else await api('POST', '/api/schedule', d); toast('Расписание обновлено'); });
+}
 async function viewSchedule() {
-  const [{ trainings }, { competitions }] = await Promise.all([api('GET', '/api/trainings'), api('GET', '/api/competitions')]);
+  const [{ schedule }, { trainings }, { competitions }] = await Promise.all([api('GET', '/api/schedule'), api('GET', '/api/trainings'), api('GET', '/api/competitions')]);
   const today = todayStr();
-  const items = [
-    ...trainings.map(t => ({ type: 'training', date: t.date, time: t.time || '', obj: t })),
-    ...competitions.map(c => ({ type: 'comp', date: c.date, time: c.time || '', obj: c })),
-  ].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
-  const upcoming = items.filter(i => i.date >= today);
+  const sessions = sessionsBetween(schedule, trainings, today, 14);
+  const comps = competitions.filter(c => c.date >= today && c.date < addDays(today, 14));
+  const items = [...sessions.map(s => ({ ...s, kind: 'session' })), ...comps.map(c => ({ date: c.date, time: c.time || '', kind: 'comp', c }))]
+    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   const past = trainings.filter(t => t.date < today).slice(0, 10);
+  const week = h('div', { class: 'week' }, [1, 2, 3, 4, 5, 6, 7].map(wd => {
+    const rs = schedule.filter(r => r.weekday === wd);
+    return h('div', { class: 'wd' + (rs.length ? ' on' : '') + (weekdayOf(today) === wd ? ' now' : '') },
+      h('b', {}, WD_SHORT[wd]), rs.length ? rs.map(r => h('span', {}, r.time)) : h('span', { class: 'muted' }, '—'));
+  }));
   const row = i => {
-    const o = i.obj;
-    if (i.type === 'comp') return h('div', { class: 'list-item' },
-      h('div', {}, h('span', { class: 'pill orange' }, KIND[o.kind] || 'Соревнование'), ' ', h('b', {}, o.title),
-        h('div', { class: 'muted small' }, fmtDate(o.date), o.time ? ' · ' + o.time : '', o.place ? ' · ' + o.place : '')),
-      h('button', { class: 'btn sm', onclick: () => openCompetition(o.id) }, 'Открыть'));
-    return h('div', { class: 'list-item', style: 'align-items:flex-start' },
-      h('div', { style: 'flex:1;min-width:200px' }, h('span', { class: 'pill blue' }, 'Занятие'), ' ', h('b', {}, o.title),
-        h('div', { class: 'muted small' }, fmtDate(o.date), o.time ? ' · ' + o.time : '', o.place ? ' · ' + o.place : ''),
-        o.description ? h('div', { class: 'small', style: 'white-space:pre-wrap;margin-top:4px' }, o.description) : null),
-      isStaff() ? h('div', { class: 'row' }, editBtn(() => trainingForm(o)), delBtn('Удалить занятие из расписания?', `/api/trainings/${o.id}`)) : null);
+    if (i.kind === 'comp') return h('div', { class: 'event clickable', onclick: () => openCompetition(i.c.id) }, dateBadge(i.date),
+      h('div', { style: 'flex:1' }, h('b', {}, i.c.title), h('div', { class: 'muted small' }, [KIND[i.c.kind], i.time, i.c.place].filter(Boolean).join(' · '))),
+      h('span', { class: 'pill orange' }, KIND[i.c.kind] || 'Соревнование'));
+    return h('div', { class: 'event' }, dateBadge(i.date),
+      h('div', { style: 'flex:1' }, h('b', {}, i.title), h('div', { class: 'muted small' }, [WD[weekdayOf(i.date)], i.time, i.place].filter(Boolean).join(' · ')),
+        i.description ? h('div', { class: 'small', style: 'white-space:pre-wrap;margin-top:4px' }, i.description) : null),
+      isStaff() ? (i.training
+        ? h('div', { class: 'row' }, editBtn(() => trainingForm(i.training)), delBtn('Удалить это занятие?', `/api/trainings/${i.training.id}`))
+        : h('button', { class: 'btn ghost sm', title: 'Добавить тему и план на этот день', onclick: () => trainingForm(null, i) }, '+ План')) : null);
   };
   return h('div', {},
-    h('div', { class: 'spread' }, h('h2', {}, 'Расписание'),
-      isStaff() ? h('button', { class: 'btn orange sm', onclick: () => trainingForm() }, '+ Занятие') : null),
-    h('div', { class: 'card' }, h('h3', {}, 'Ближайшее'), upcoming.length ? upcoming.map(row) : empty('Расписание пока пустое')),
-    past.length ? h('div', { class: 'card' }, h('h3', {}, 'Прошедшие занятия'), past.map(t => row({ type: 'training', obj: t }))) : null);
+    h('div', { class: 'card' },
+      h('div', { class: 'spread' }, h('h3', {}, 'Постоянное расписание'),
+        isStaff() ? h('button', { class: 'btn ghost sm', onclick: () => scheduleForm() }, '+ День') : null),
+      week,
+      isStaff() && schedule.length ? h('div', { style: 'margin-top:10px' }, schedule.map(r => h('div', { class: 'list-item' },
+        h('div', {}, h('b', {}, WD[r.weekday]), h('span', { class: 'muted' }, ` · ${r.time} · ${r.title}${r.place ? ' · ' + r.place : ''}`)),
+        h('div', { class: 'row' }, editBtn(() => scheduleForm(r)), delBtn(`Убрать ${WD[r.weekday].toLowerCase()} из расписания?`, `/api/schedule/${r.id}`))))) : null,
+      !schedule.length ? empty('Постоянное расписание не задано', 'clock') : null),
+    h('div', { class: 'card' },
+      h('div', { class: 'spread' }, h('h3', {}, 'Ближайшие две недели'),
+        isStaff() ? h('button', { class: 'btn accent sm', onclick: () => trainingForm() }, '+ Разовое занятие') : null),
+      items.length ? items.map(row) : empty('На ближайшие две недели ничего нет', 'calendar')),
+    past.length ? h('div', { class: 'card' }, h('h3', {}, 'Прошедшие занятия'), past.map(t => h('div', { class: 'event' }, dateBadge(t.date),
+      h('div', { style: 'flex:1' }, h('b', {}, t.title), h('div', { class: 'muted small' }, [t.time, t.place].filter(Boolean).join(' · '))),
+      h('span', { class: 'small muted' }, `отмечено: ${Object.values(t.attendance).filter(v => v === 'present').length}`)))) : null);
+}
+
+// ---------- Методичка ----------
+const EXT_LABEL = { pdf: 'PDF', doc: 'Word', docx: 'Word', ppt: 'Слайды', pptx: 'Слайды', xls: 'Таблица', xlsx: 'Таблица',
+  odt: 'Документ', odp: 'Слайды', jpg: 'Фото', jpeg: 'Фото', png: 'Картинка', gif: 'Анимация', mp4: 'Видео', mov: 'Видео', webm: 'Видео',
+  mp3: 'Аудио', txt: 'Текст', link: 'Ссылка', album: 'Фото' };
+const fmtSize = b => !b ? '' : b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' КБ' : b < 1073741824 ? (b / 1048576).toFixed(1).replace('.', ',') + ' МБ' : (b / 1073741824).toFixed(1).replace('.', ',') + ' ГБ';
+const norm = s => (s || '').toLowerCase().replace(/ё/g, 'е');
+async function viewMetodichka() {
+  if (!state.materials || Date.now() - state.materialsAt > 300e3) {
+    // встроенный каталог (файлы на Яндекс Диске) — статикой с кешем по ETag; добавленное через сайт — из API
+    const [cat, r] = await Promise.all([
+      fetch('/metodichka/index.json').then(x => x.ok ? x.json() : { items: [] }).catch(() => ({ items: [] })),
+      api('GET', '/api/materials')]);
+    state.metodSource = /^https:\/\//.test(cat.source || '') ? cat.source : '';
+    state.materials = [...(cat.items || []).map(m => ({ ...m, builtin: true })), ...r.uploaded];
+    state.materials.forEach(m => { m._t = norm(m.title); m._x = norm(m.text); m._f = norm(m.folder + ' ' + (m.sub || '')); m._d = norm(m.description); });
+    state.materialsAt = Date.now();
+  }
+  const all = state.materials;
+  // порядок разделов — как в каталоге методички, разделы, добавленные через сайт, — следом
+  const folders = [...new Set(all.map(m => m.folder || 'Разное'))].sort((a, b) => (a === 'Прочее') - (b === 'Прочее'));
+  let folder = state.metodFolder && folders.includes(state.metodFolder) ? state.metodFolder : '';
+  const list = h('div', {});
+  const count = h('div', { class: 'muted small' });
+  const q = h('input', { type: 'search', class: 'search', placeholder: 'Поиск по названию и тексту файлов: жгут, СЛР, ожоги…', value: state.metodQ || '',
+    oninput: () => { clearTimeout(q.t); q.t = setTimeout(draw, 150); } });
+  const chips = h('div', { class: 'chips' });
+  const drawChips = () => { chips.innerHTML = ''; chips.append(...['', ...folders].map(f => h('button', { class: 'chip' + (f === folder ? ' on' : ''),
+    onclick: () => { folder = f; state.metodFolder = f; drawChips(); draw(); } }, f || `Все (${all.length})`))); };
+  const openHref = m => m.href || '#';
+  const snippet = (text, words) => {
+    const t = norm(text); let pos = -1;
+    for (const w of words) { pos = t.indexOf(w); if (pos >= 0) break; }
+    if (pos < 0) return null;
+    const start = Math.max(0, pos - 70), raw = text.slice(start, pos + 150).replace(/\s+/g, ' ');
+    const el = h('div', { class: 'snippet' }, start > 0 ? '…' : '');
+    const re = new RegExp('(' + words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi');
+    raw.split(re).forEach((part, i) => el.append(i % 2 ? h('mark', {}, part) : part));
+    el.append('…'); return el;
+  };
+  const item = (m, words) => h('div', { class: 'mat' },
+    h('span', { class: 'mat-ext ext-' + (m.ext || 'file') }, (EXT_LABEL[m.ext] || (m.ext || 'файл').toUpperCase()).slice(0, 11)),
+    h('div', { class: 'mat-body' },
+      h('a', { class: 'mat-title', href: openHref(m), target: '_blank', rel: 'noopener',
+        onclick: e => { if (inTelegram) { e.preventDefault(); tg.openLink(new URL(openHref(m), location.href).href); } } }, m.title),
+      h('div', { class: 'muted small' }, [m.sub, m.count ? m.count + ' шт.' : '', fmtSize(m.size), m.pages ? m.pages + ' стр.' : '',
+        /^https:\/\/disk\.yandex\./.test(m.href || '') ? 'Яндекс Диск' : ''].filter(Boolean).join(' · ')),
+      m.description ? h('div', { class: 'small' }, m.description) : null,
+      words.length ? snippet(m.text || '', words) : null),
+    isStaff() && !m.builtin ? h('div', { class: 'row' },
+      editBtn(() => editModal('Изменить материал', [
+        { name: 'title', label: 'Название', required: true, value: m.title },
+        { name: 'folder', label: 'Раздел', value: m.folder },
+        { name: 'description', label: 'Описание', type: 'textarea', value: m.description }],
+        async d => { await api('PATCH', `/api/materials/${m.id}`, d); state.materials = null; })),
+      delBtn('Удалить материал из методички?', `/api/materials/${m.id}`, () => { state.materials = null; })) : null);
+  function draw() {
+    state.metodQ = q.value;
+    const words = norm(q.value).split(/\s+/).filter(w => w.length > 1);
+    let res = all.filter(m => !folder || (m.folder || 'Разное') === folder);
+    if (words.length) {
+      res = res.map(m => {
+        let score = 0;
+        for (const w of words) {
+          const inTitle = m._t.includes(w) || m._f.includes(w) || m._d.includes(w), inText = m._x.includes(w);
+          if (!inTitle && !inText) return null;
+          score += inTitle ? 10 : 1;
+        }
+        return { m, score };
+      }).filter(Boolean).sort((a, b) => b.score - a.score).map(x => x.m);
+    }
+    list.innerHTML = '';
+    count.textContent = words.length ? `Найдено: ${res.length}` : `Материалов: ${res.length}`;
+    if (!res.length) { list.append(empty(all.length ? 'Ничего не найдено. Попробуйте другое слово.' : 'Материалы ещё не добавлены', 'library')); return; }
+    if (words.length || folder) { res.slice(0, 200).forEach(m => list.append(item(m, words))); return; }
+    for (const f of folders) {
+      const inF = res.filter(m => (m.folder || 'Разное') === f);
+      list.append(h('div', { class: 'mat-group' }, h('h3', {}, f, h('span', { class: 'muted small' }, ` · ${inF.length}`)), inF.map(m => item(m, []))));
+    }
+  }
+  drawChips(); draw();
+  setTimeout(() => { if (!q.value && window.innerWidth > 900) q.focus(); }, 50);
+  return h('div', {},
+    h('div', { class: 'card search-card' }, h('div', { class: 'search-wrap' }, icon('search'), q), folders.length > 1 ? chips : null,
+      h('div', { class: 'spread' }, count, state.metodSource ? h('a', { class: 'small', href: state.metodSource, target: '_blank', rel: 'noopener',
+        onclick: e => { if (inTelegram) { e.preventDefault(); tg.openLink(state.metodSource); } } }, 'Вся папка на Яндекс Диске ↗') : null)),
+    isStaff() ? uploadCard(folders) : null,
+    h('div', { class: 'card' }, list));
+}
+function uploadCard(folders) {
+  const status = h('div', { class: 'small muted' });
+  const bar = h('div', { class: 'bar', style: 'display:none;margin:8px 0' }, h('i', { style: 'width:0%' }));
+  const listId = 'folders-list';
+  const form = h('form', { onsubmit: e => {
+    e.preventDefault(); const f = e.target; const file = f.file.files[0];
+    if (!file) return toast('Выберите файл');
+    const params = new URLSearchParams({ name: file.name, title: f.title.value, folder: f.folder.value, description: f.description.value });
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/materials/upload?' + params);
+    xhr.setRequestHeader('Authorization', 'Bearer ' + state.token);
+    xhr.upload.onprogress = ev => { if (ev.lengthComputable) bar.firstChild.style.width = Math.round(ev.loaded / ev.total * 100) + '%'; };
+    xhr.onload = () => {
+      let d = {}; try { d = JSON.parse(xhr.responseText); } catch {}
+      if (xhr.status !== 200) { status.textContent = d.error || 'Ошибка загрузки'; bar.style.display = 'none'; return; }
+      toast('Материал добавлен'); state.materials = null; reload();
+    };
+    xhr.onerror = () => { status.textContent = 'Нет связи с сервером'; bar.style.display = 'none'; };
+    bar.style.display = ''; status.textContent = 'Загрузка…'; xhr.send(file);
+  } },
+    h('div', { class: 'grid', style: 'gap:8px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:0' },
+      field('Файл (PDF, Word, презентация, фото, видео)', h('input', { type: 'file', name: 'file', required: true })),
+      field('Название (если пусто — имя файла)', h('input', { type: 'text', name: 'title' })),
+      field('Раздел', h('input', { type: 'text', name: 'folder', list: listId, placeholder: 'Первая помощь' })),
+      field('Описание (необязательно)', h('input', { type: 'text', name: 'description' }))),
+    h('datalist', { id: listId }, folders.map(f => h('option', { value: f }))),
+    bar, h('div', { class: 'row' }, h('button', { class: 'btn', type: 'submit' }, 'Загрузить'), status));
+  const linkBtn = h('button', { class: 'btn ghost sm', type: 'button', onclick: () => editModal('Добавить ссылку', [
+    { name: 'title', label: 'Название', required: true }, { name: 'url', label: 'Ссылка (https://…)', type: 'url', required: true },
+    { name: 'folder', label: 'Раздел', placeholder: 'Первая помощь' }, { name: 'description', label: 'Описание', type: 'textarea' }],
+    async d => { await api('POST', '/api/materials/link', d); state.materials = null; toast('Ссылка добавлена'); }) }, '+ Ссылка');
+  return h('details', { class: 'card upload' }, h('summary', {}, icon('plus'), h('b', {}, 'Добавить материал'), h('span', { class: 'muted small' }, ' — файл или ссылка')),
+    h('div', { style: 'margin-top:12px' }, form, h('div', { style: 'margin-top:10px' }, linkBtn)));
 }
 
 // ---------- Зачёты ----------
@@ -897,10 +1088,11 @@ function helpContent(guest) {
     sec('home', 'Где что находится', !guest,
       h('ul', { class: 'map' },
         h('li', {}, icon('home'), h('div', {}, go2('home', 'Главная'), ' — сводка: ваша посещаемость, сданные зачёты, задания, ближайшие события.')),
-        h('li', {}, icon('clock'), h('div', {}, go2('schedule', 'Расписание'), ' — когда и где занятия, что взять с собой.')),
+        h('li', {}, icon('clock'), h('div', {}, go2('schedule', 'Расписание'), ' — постоянные дни занятий (Пн, Ср, Пт) и ближайшие две недели.')),
         h('li', {}, icon('check'), h('div', {}, go2('attendance', 'Посещаемость'), ' — ваши отметки «был / не был» по каждому занятию.')),
         h('li', {}, icon('award'), h('div', {}, go2('tests', 'Зачёты'), ' — нормативы (узлы, СЛР, жгут…), результаты и комментарии инструктора.')),
         h('li', {}, icon('book'), h('div', {}, go2('homework', 'Задание на дом'), ' — задания и сроки. Сделали — поставьте галочку «Выполнено».')),
+        h('li', {}, icon('library'), h('div', {}, go2('metodichka', 'Методичка'), ' — учебные материалы: поиск по названию и по тексту внутри файлов.')),
         h('li', {}, icon('calendar'), h('div', {}, go2('calendar', 'Календарь'), ' — все соревнования и занятия на месяц.')),
         h('li', {}, icon('flag'), h('div', {}, go2('competitions', 'Мероприятия'), ' — сбор состава, тактика, обсуждение.')),
         h('li', {}, icon('users'), h('div', {}, go2('squad', 'Состав'), ' — кто в отряде, роли и звенья.')),
@@ -913,8 +1105,9 @@ function helpContent(guest) {
         'В блоке «Тактика» подсвечены ваши этапы. Вопросы и предложения пишите в «Обсуждение тактики».')),
     sec('admin', 'Командиру и инструкторам', false,
       h('p', {}, 'Все быстрые действия собраны в разделе ', go2('admin', 'Управление'), '.'),
-      steps('Занятие: «Расписание» → «+ Занятие» → дата, время, место, план.',
-        'Посещаемость: «Посещаемость» → выберите занятие → у каждого «Был», «Не был» или «Уваж.». Кнопка «Отметить всех неотмеченных» экономит время.',
+      steps('Расписание: постоянные дни меняются в «Расписании» → «Постоянное расписание» (+ День, Изменить, Удалить). Тему на конкретный день — кнопка «+ План».',
+        'Посещаемость: в день занятия откройте «Посещаемость» → «Начать отметку» → у каждого «Был», «Не был» или «Уваж.». Кнопка «Отметить всех неотмеченных» экономит время.',
+        'Методичка: «Методичка» → «Добавить материал» → выберите файл, раздел и нажмите «Загрузить». Текст из PDF и Word попадёт в поиск автоматически.',
         'Зачёты: «+ Зачёт» → выберите зачёт в списке → у каждого «Зачёт» или «Незачёт»; кнопка 💬 — комментарий (время, ошибки).',
         'Соревнование: «Мероприятия» → «+ Соревнование» → после сбора ответов отметьте галочками команду в «Утвердить состав».',
         'Тактика: в карточке соревнования «Составить тактику» → общий план, этапы, нажатием на имя назначьте бойцов.',
@@ -928,7 +1121,7 @@ function helpContent(guest) {
 async function viewHelp() { return helpContent(false); }
 
 const VIEWS = { home: viewHome, admin: viewAdmin, schedule: viewSchedule, attendance: viewAttendance, tests: viewTests,
-  calendar: viewCalendar, competitions: viewCompetitions, homework: viewHomework, photos: viewPhotos, squad: viewSquad, profile: viewProfile,
+  metodichka: viewMetodichka, calendar: viewCalendar, competitions: viewCompetitions, homework: viewHomework, photos: viewPhotos, squad: viewSquad, profile: viewProfile,
   help: viewHelp };
 
 // ---------- запуск ----------

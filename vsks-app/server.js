@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
+const { extractFromBuffer } = require('./lib/extract');
 
 const PORT = Number(process.env.PORT) || 3000;
 const BOT_TOKEN = process.env.BOT_TOKEN || '';        // токен от @BotFather (необязательно)
@@ -14,6 +15,8 @@ const WEBAPP_URL = process.env.WEBAPP_URL || '';      // https-адрес сай
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const MATERIALS_DIR = path.join(DATA_DIR, 'materials');          // файлы, загруженные через сайт
+const MAX_UPLOAD = (Number(process.env.MAX_UPLOAD_MB) || 100) * 1024 * 1024;
 const SESSION_DAYS = 30;
 const CONSENT_VERSION = '1.0';
 const INVITE_CODE = process.env.INVITE_CODE || '';   // код приглашения для регистрации (необязательно)
@@ -25,12 +28,14 @@ const ORG_NAME = process.env.ORG_NAME || 'Школьный спасательн�
 function emptyDb() {
   return {
     users: [], sessions: {},
-    trainings: [],      // {id,date,title,place,attendance:{userId:'present'|'absent'|'excused'}}
+    schedule: [],       // постоянное расписание: {id,weekday:1..7 (1 — понедельник),time,title,place}
+    trainings: [],      // {id,date,time,title,place,description,attendance:{userId:'present'|'absent'|'excused'}}
     tests: [],          // зачёты: {id,title,description,date,results:{userId:{status:'pass'|'fail',note}}}
     competitions: [],   // {id,kind,title,date,time,place,description,teamSize,signups,team:[userId],tactic:{text,stages:[{id,name,members,note}]}}
     messages: [],       // {id,compId,userId,text,at}
     homework: [],       // {id,title,text,due,createdAt,done:[userId]}
     photos: [],         // {id,title,url,date}
+    materials: [],      // методичка, добавленное через сайт: {id,title,folder,description,ext,size,file|url,text,createdAt}
   };
 }
 
@@ -427,11 +432,123 @@ route('DELETE', '/api/photos/:id', { staff: true }, async (req, body, user, p) =
   find(db.photos, p.id); db.photos = db.photos.filter(x => x.id !== p.id); return { ok: true };
 });
 
+// Постоянное расписание (по дням недели)
+const WEEKDAYS = ['', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
+const isTime = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v || '');
+function scheduleFields(body, item) {
+  const weekday = Number(body.weekday);
+  if (body.weekday !== undefined) { if (!(weekday >= 1 && weekday <= 7)) fail(400, 'Выберите день недели'); item.weekday = weekday; }
+  if (body.time !== undefined) { if (!isTime(body.time)) fail(400, 'Укажите время в формате ЧЧ:ММ'); item.time = body.time; }
+  if (body.title !== undefined) item.title = str(body.title, 120) || 'Тренировка';
+  if (body.place !== undefined) item.place = str(body.place, 120);
+  return item;
+}
+route('GET', '/api/schedule', {}, async () => ({
+  schedule: [...db.schedule].sort((a, b) => a.weekday - b.weekday || a.time.localeCompare(b.time)), weekdays: WEEKDAYS }));
+route('POST', '/api/schedule', { staff: true }, async (req, body) => {
+  const item = scheduleFields({ title: '', place: '', ...body }, { id: id() });
+  if (!item.weekday || !item.time) fail(400, 'Укажите день недели и время');
+  db.schedule.push(item); return { item };
+});
+route('PATCH', '/api/schedule/:id', { staff: true }, async (req, body, user, p) => ({ item: scheduleFields(body, find(db.schedule, p.id)) }));
+route('DELETE', '/api/schedule/:id', { staff: true }, async (req, body, user, p) => {
+  find(db.schedule, p.id); db.schedule = db.schedule.filter(x => x.id !== p.id); return { ok: true };
+});
+
+// Методичка: встроенный каталог отдаётся статикой (public/metodichka/index.json, tools/build-metodichka.js),
+// здесь — материалы, добавленные через сайт
+const SAFE_EXT = /^\.(pdf|docx?|pptx?|xlsx?|odt|odp|ods|rtf|txt|md|csv|jpe?g|png|gif|webp|mp4|webm|mp3|m4a|zip)$/i;
+route('GET', '/api/materials', {}, async () => ({
+  uploaded: db.materials.map(m => ({ ...m, href: m.url || `/files/${m.id}/${encodeURIComponent(m.file)}`, builtin: false })),
+}));
+route('POST', '/api/materials/link', { staff: true }, async (req, body) => {
+  if (!isUrl(body.url)) fail(400, 'Нужна ссылка, начинающаяся с https://');
+  const title = str(body.title, 200); if (!title) fail(400, 'Укажите название');
+  const m = { id: id(), title, folder: str(body.folder, 100) || 'Разное', description: str(body.description, 2000), ext: 'link',
+    size: 0, url: str(body.url, 1000), text: '', createdAt: new Date().toISOString() };
+  db.materials.push(m); return { material: m };
+});
+route('PATCH', '/api/materials/:id', { staff: true }, async (req, body, user, p) => {
+  const m = find(db.materials, p.id);
+  if (str(body.title, 200)) m.title = str(body.title, 200);
+  if (body.folder !== undefined) m.folder = str(body.folder, 100) || 'Разное';
+  if (body.description !== undefined) m.description = str(body.description, 2000);
+  return { material: m };
+});
+route('DELETE', '/api/materials/:id', { staff: true }, async (req, body, user, p) => {
+  const m = find(db.materials, p.id);
+  if (m.file) fs.rmSync(path.join(MATERIALS_DIR, m.id), { recursive: true, force: true });
+  db.materials = db.materials.filter(x => x.id !== m.id); return { ok: true };
+});
+
+// Загрузка файла: тело запроса — сам файл, параметры — в адресе (?name=&title=&folder=&description=)
+async function handleUpload(req, res, url) {
+  const user = currentUser(req);
+  if (!user) return send(res, 401, { error: 'Нужно войти' });
+  if (!isStaff(user)) return send(res, 403, { error: 'Доступно только командиру и инструкторам' });
+  const name = path.basename(str(url.searchParams.get('name'), 200) || 'file').replace(/[\\/:*?"<>|]+/g, '_');
+  const ext = path.extname(name).toLowerCase();
+  if (!SAFE_EXT.test(ext)) return send(res, 400, { error: 'Такой тип файла не поддерживается' });
+  const declared = Number(req.headers['content-length'] || 0);
+  if (declared > MAX_UPLOAD) return send(res, 413, { error: `Файл больше ${MAX_UPLOAD / 1048576} МБ` });
+  const chunks = []; let size = 0;
+  try {
+    await new Promise((resolve, reject) => {
+      req.on('data', c => { size += c.length; if (size > MAX_UPLOAD) { reject(new HttpError(413, 'Файл слишком большой')); req.destroy(); } else chunks.push(c); });
+      req.on('end', resolve); req.on('error', reject);
+    });
+  } catch (e) { return send(res, e.status || 400, { error: e.message }); }
+  if (!size) return send(res, 400, { error: 'Пустой файл' });
+  const buf = Buffer.concat(chunks);
+  const m = { id: id(), title: str(url.searchParams.get('title'), 200) || name.replace(/\.[^.]+$/, ''),
+    folder: str(url.searchParams.get('folder'), 100) || 'Разное', description: str(url.searchParams.get('description'), 2000),
+    ext: ext.slice(1), size, file: name, text: '', createdAt: new Date().toISOString() };
+  fs.mkdirSync(path.join(MATERIALS_DIR, m.id), { recursive: true });
+  fs.writeFileSync(path.join(MATERIALS_DIR, m.id, name), buf);
+  m.text = extractFromBuffer(buf, ext);
+  db.materials.push(m); saveDb();
+  send(res, 200, { material: { ...m, href: `/files/${m.id}/${encodeURIComponent(name)}` } }, req);
+}
+
 route('GET', '/api/config', { public: true }, async () => ({ consentVersion: CONSENT_VERSION, telegram: !!BOT_TOKEN, hasUsers: db.users.length > 0, inviteRequired: !!INVITE_CODE && db.users.length > 0, orgName: ORG_NAME }));
 
 // ---------- статика ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
+  '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.csv': 'text/csv; charset=utf-8',
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
+  '.pdf': 'application/pdf', '.doc': 'application/msword', '.rtf': 'application/rtf',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.ppt': 'application/vnd.ms-powerpoint', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.xls': 'application/vnd.ms-excel', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.odt': 'application/vnd.oasis.opendocument.text', '.odp': 'application/vnd.oasis.opendocument.presentation', '.ods': 'application/vnd.oasis.opendocument.spreadsheet',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.zip': 'application/zip' };
+const STREAM_FROM = 2 * 1024 * 1024; // файлы больше 2 МБ (методичка, видео) не держим в памяти, а отдаём потоком
+
+// Отдача большого файла потоком, с поддержкой докачки (Range) — нужно для PDF и видео
+function streamFile(req, res, file, extraHeaders = {}) {
+  const stat = fs.statSync(file);
+  const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+  const etag = `"${stat.size.toString(36)}-${Math.floor(stat.mtimeMs).toString(36)}"`;
+  const headers = { 'Content-Type': type, ETag: etag, 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=86400',
+    'X-Content-Type-Options': 'nosniff', ...extraHeaders };
+  if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); return res.end(); }
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m && (m[1] || m[2])) {
+    let start = m[1] ? Number(m[1]) : stat.size - Number(m[2]);
+    let end = m[1] && m[2] ? Number(m[2]) : stat.size - 1;
+    if (start < 0) start = 0;
+    if (start >= stat.size || end < start) { res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` }); return res.end(); }
+    end = Math.min(end, stat.size - 1);
+    res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${stat.size}`, 'Content-Length': end - start + 1 });
+    if (req.method === 'HEAD') return res.end();
+    return fs.createReadStream(file, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { ...headers, 'Content-Length': stat.size });
+  if (req.method === 'HEAD') return res.end();
+  fs.createReadStream(file).pipe(res);
+}
+const inlineName = file => `inline; filename*=UTF-8''${encodeURIComponent(path.basename(file))}`;
+
 // Файлы сайта читаются один раз и отдаются из памяти: сжатые gzip, с ETag и кешированием
 const staticCache = new Map();
 function loadStatic(file) {
@@ -439,7 +556,7 @@ function loadStatic(file) {
   const mtime = fs.statSync(file).mtimeMs;
   if (entry && entry.mtime === mtime) return entry;
   const raw = fs.readFileSync(file);
-  const type = MIME[path.extname(file)] || 'application/octet-stream';
+  const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
   const compressible = /^(text\/|application\/json|image\/svg)/.test(type);
   entry = { mtime, raw, type, gz: compressible ? zlib.gzipSync(raw, { level: 9 }) : null,
     etag: '"' + crypto.createHash('sha1').update(raw).digest('base64url').slice(0, 16) + '"' };
@@ -450,11 +567,18 @@ function serveStatic(req, res, pathname) {
   let file;
   try { file = path.normalize(path.join(PUBLIC_DIR, decodeURIComponent(pathname))); } catch { res.writeHead(400); return res.end(); }
   if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end(); }
-  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(PUBLIC_DIR, 'index.html');
+  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    // несуществующий файл методички — 404, всё остальное — страница приложения
+    if (/^\/metodichka\//.test(pathname)) { res.writeHead(404); return res.end(); }
+    file = path.join(PUBLIC_DIR, 'index.html');
+  }
+  // большие бинарные файлы — потоком; текст и JSON (каталог методички) держим в памяти сжатыми
+  const isText = /\.(html|js|css|json|svg|txt)$/i.test(file);
+  if (!isText && fs.statSync(file).size > STREAM_FROM) return streamFile(req, res, file, { 'Content-Disposition': inlineName(file) });
   const e = loadStatic(file);
   const headers = { 'Content-Type': e.type, ETag: e.etag, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
     // HTML всегда проверяется заново, остальное кешируется на день и сверяется по ETag
-    'Cache-Control': file.endsWith('.html') ? 'no-cache' : 'public, max-age=86400', Vary: 'Accept-Encoding' };
+    'Cache-Control': /\.(html|json)$/.test(file) ? 'no-cache' : 'public, max-age=86400', Vary: 'Accept-Encoding' };
   if (req.headers['if-none-match'] === e.etag) { res.writeHead(304, headers); return res.end(); }
   const gzip = e.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
   if (gzip) headers['Content-Encoding'] = 'gzip';
@@ -465,7 +589,17 @@ function serveStatic(req, res, pathname) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const { pathname } = new URL(req.url, 'http://localhost');
+  const url = new URL(req.url, 'http://localhost');
+  const { pathname } = url;
+  if (req.method === 'POST' && pathname === '/api/materials/upload') return handleUpload(req, res, url).catch(e => { console.error(e); send(res, 500, { error: 'Не удалось сохранить файл' }); });
+  // файлы, загруженные через сайт: /files/<id>/<имя>
+  const fm = /^\/files\/([a-f0-9]{16})\/[^/]+$/.exec(pathname);
+  if (fm) {
+    const mat = db.materials.find(x => x.id === fm[1] && x.file);
+    const file = mat && path.join(MATERIALS_DIR, mat.id, mat.file);
+    if (!file || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
+    return streamFile(req, res, file, { 'Content-Disposition': inlineName(file) });
+  }
   if (!pathname.startsWith('/api/')) return serveStatic(req, res, pathname);
   const r = routes.find(x => x.method === req.method && x.re.test(pathname));
   if (!r) return send(res, 404, { error: 'Не найдено' });
@@ -527,7 +661,15 @@ function ensureAdmin() {
   console.log('==============================================');
 }
 
+function purgeSessions() {
+  const now = Date.now(); let n = 0;
+  for (const [t, s] of Object.entries(db.sessions)) if (s.exp < now) { delete db.sessions[t]; n++; }
+  for (const [k, list] of attempts) if (!list.some(t => now - t < 15 * 60e3)) attempts.delete(k);
+  if (n) saveDb();
+}
+
 loadDb();
+purgeSessions(); setInterval(purgeSessions, 3600e3).unref();
 for (const c of db.competitions) { c.kind = c.kind || 'competition'; c.tactic = c.tactic || { text: '', stages: [] }; }
 ensureAdmin();
 server.listen(PORT, () => {
