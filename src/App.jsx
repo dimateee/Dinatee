@@ -10321,6 +10321,7 @@ function SettingsScreen({ T, st, up, openPay, go, norm, lifetimePro, openLegal, 
 
       {isWeb() && <AccountCard T={T} sync={sync} onSyncNow={onSyncNow} openLogin={openLogin} openInstall={openInstall} />}
       {inTelegram() && <div className="mt-4"><SyncCard T={T} sync={sync} onSyncNow={onSyncNow} /></div>}
+      {inTelegram() && <div className="mt-3"><Ghost T={T} onClick={openInstall}><Smartphone size={16} /> Приложение для Android, iPhone и Windows</Ghost></div>}
 
       <Card T={T} className="mt-4" style={{ borderRadius: 24, boxShadow: st.pro ? T.glow : "none" }}>
         <div className="flex items-center gap-3 mb-1">
@@ -10735,13 +10736,62 @@ function InstallSteps({ T, steps }) {
   );
 }
 
+// Приложения из Telegram (Mini App). Встроенный браузер Telegram не умеет сохранять файлы — раньше
+// ссылка на APK внутри Mini App ничего не скачивала. Поэтому Android-файл присылает бот прямо в чат
+// (/api/send-apk), а остальные ссылки открываются во внешнем браузере (Telegram.WebApp.openLink).
+function TelegramAppsBody({ T }) {
+  const [state, setState] = useState(""); // "" | sending | sent | blocked | error
+  const tg = tgApp();
+  const openOut = (href) => {
+    const url = new URL(href, window.location.href).href;
+    if (tg?.openLink) tg.openLink(url); else window.open(url, "_blank", "noopener,noreferrer");
+  };
+  const sendFile = async () => {
+    setState("sending");
+    try {
+      const r = await fetch(apiUrl("/api/send-apk"), { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: "{}" });
+      const d = await r.json().catch(() => ({}));
+      setState(r.ok && d.ok ? "sent" : d.error === "bot_blocked" ? "blocked" : "error");
+      if (r.ok && d.ok) tg?.HapticFeedback?.notificationOccurred?.("success");
+    } catch (e) { setState("error"); }
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <Muted size={14}>RITM есть и отдельным приложением — аккаунт, Pro и все данные те же, что здесь, в Telegram.</Muted>
+      <Card T={T}>
+        <div className="flex items-center gap-2 font-semibold mb-1"><Smartphone size={17} color={T.a} /> Android</div>
+        <Muted size={13} className="mb-3">Пришлю файл RITM-Android.apk в чат с ботом. Нажми на него → «Установить» — если телефон спросит, разреши установку из Telegram.</Muted>
+        <Primary T={T} onClick={sendFile} disabled={state === "sending"}>
+          {state === "sending" ? "Отправляю…" : state === "sent" ? <><Check size={17} /> Файл уже в чате с ботом</> : <><Send size={17} /> Прислать файл в Telegram</>}
+        </Primary>
+        {state === "sent" && <div className="mt-2"><Ghost T={T} onClick={() => tg?.close?.()}>Перейти в чат с ботом</Ghost></div>}
+        {state === "blocked" && <Muted size={12} className="mt-2">Бот не может написать тебе: открой чат с ботом RITM, нажми «Запустить» и попробуй ещё раз.</Muted>}
+        {state === "error" && <Muted size={12} className="mt-2">Не получилось отправить файл — скачай его в браузере кнопкой ниже.</Muted>}
+        <div className="mt-2"><Ghost T={T} onClick={() => openOut(ANDROID_APK_URL)}><Download size={16} /> Скачать в браузере</Ghost></div>
+      </Card>
+      <Card T={T}>
+        <div className="flex items-center gap-2 font-semibold mb-1"><Smartphone size={17} color={T.a} /> iPhone</div>
+        <Muted size={13} className="mb-3">Открой сайт RITM в Safari → «Поделиться» → «На экран „Домой“». Иконка появится рядом с остальными приложениями.</Muted>
+        <Ghost T={T} onClick={() => openOut("/app")}>Открыть сайт в браузере</Ghost>
+      </Card>
+      <Card T={T}>
+        <div className="flex items-center gap-2 font-semibold mb-1"><Monitor size={17} color={T.a} /> Windows</div>
+        <Muted size={13} className="mb-3">Установщик для Windows 10 и 11 — отдельное окно и ярлык на рабочем столе.</Muted>
+        <Ghost T={T} onClick={() => openOut(WINDOWS_APP_URL)}><Download size={16} /> Скачать для Windows</Ghost>
+      </Card>
+    </div>
+  );
+}
+
 // Установка приложения: Android/компьютер — системная кнопка (beforeinstallprompt), iPhone — инструкция
 function InstallSheet({ T, onClose }) {
   const inst = useInstall();
   const [result, setResult] = useState("");
   const doPrompt = async () => setResult(await inst.prompt());
   let body;
-  if (inst.installed) {
+  if (tgApp()) {
+    body = <TelegramAppsBody T={T} />;
+  } else if (inst.installed) {
     body = (
       <Card T={T}><div className="flex items-center gap-3"><Check size={20} color={T.a} /><span className="font-semibold">RITM уже установлен на это устройство</span></div></Card>
     );

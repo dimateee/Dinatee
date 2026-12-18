@@ -9,12 +9,12 @@ import { createLogin } from "../lib/login-store.mjs";
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 
-export default async (req) => {
+export default async (req, context) => {
   const problem = tokenProblem(botToken());
   if (problem) return json({ error: problem }, 500);
   const bot = await botUsername();
   if (!bot) return json({ error: "telegram_unreachable" }, 502);
-  const hook = await ensureWebhook(new URL(req.url).origin).catch((e) => ({ ok: false, error: String(e?.message || e) }));
+  const hook = await ensureWebhook(new URL(req.url).origin, { context }).catch((e) => ({ ok: false, error: String(e?.message || e) }));
   const { token, secret, expiresAt } = await createLogin();
   return json({
     token, secret, expiresAt, bot,

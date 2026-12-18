@@ -1,4 +1,5 @@
 import { getStore } from "@netlify/blobs";
+import { ensureBotSetup } from "../lib/bot-setup.mjs";
 
 // Хук для тестов — позволяет подменить реальный Netlify Blobs на фейковый стор
 // в памяти (тот же приём, что и в netlify/lib/promo-store.mjs).
@@ -38,8 +39,27 @@ function due(task, p) { return !!task?.time && task.time === `${String(p.hour).p
 
 async function send(chatId, text) {
   if (!botToken()) return false;
-  const r = await fetch(api("sendMessage"), { method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({ chat_id:chatId, text }) });
-  return r.ok;
+  try {
+    const r = await fetch(api("sendMessage"), { method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({ chat_id:chatId, text }), signal: AbortSignal.timeout(10000) });
+    return r.ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+// Неверный пояс («MSK», «GMT+3») раньше бросал ошибку и обрывал рассылку всем, кто дальше по списку
+function zoneOf(tz) {
+  const z = String(tz || "").trim();
+  if (!z) return "Europe/Moscow";
+  try { new Intl.DateTimeFormat("en-GB", { timeZone: z }); return z; } catch (e) { return "Europe/Moscow"; }
+}
+
+// Обходим людей пачками по 8 параллельно: при сотнях людей последовательный обход
+// не успевал за минуту, и напоминания «съезжали» на следующие минуты
+async function eachLimited(items, limit, fn) {
+  let i = 0;
+  const worker = async () => { while (i < items.length) { const item = items[i++]; await fn(item); } };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
 // Netlify иногда запускает scheduled-функцию на одну и ту же минуту больше одного раза
@@ -91,21 +111,24 @@ export default async (req, context) => {
     return new Response(`skip: reminders are sent by ${primary}, this site is ${self}`, { status: 200 });
   }
   const store = remStore();
-  const { blobs = [] } = await store.list();
   const now = new Date();
+  // Раз в 5 минут — проверить, что бот подключён к сайту (вебхук, кнопка меню): если вебхук
+  // сбился или у домена слетели DNS, бот снова начнёт отвечать без чьих-либо действий
+  if (now.getUTCMinutes() % 5 === 0) {
+    await ensureBotSetup({ context, refresh: true }).catch((e) => console.warn("bot-setup", e?.message || e));
+  }
+  // Только записи людей: без префикса list() тянул и все замки отправленных сообщений за сутки
+  const { blobs = [] } = await store.list({ prefix: "user:" });
   const todayUtc = keyOf(partsInZone(now, "UTC"));
   let sent = 0;
-  for (const item of blobs) {
-    if (!item.key.startsWith("user:")) continue;
+  await eachLimited(blobs, 8, async (item) => {
     try {
+    if (!item.key.startsWith("user:")) return;
     const raw = await store.get(item.key, { type:"json" }).catch(() => null);
-    if (!raw?.userId) continue;
-    // Неверный пояс («MSK», «GMT+3») раньше бросал ошибку и обрывал рассылку всем, кто дальше по списку
-    let zone = "Europe/Moscow";
-    try { if (raw.timezone) { new Intl.DateTimeFormat("en-GB", { timeZone: String(raw.timezone).trim() }); zone = String(raw.timezone).trim(); } } catch { /* Москва */ }
-    const p = partsInZone(now, zone);
+    if (!raw?.userId) return;
+    const p = partsInZone(now, zoneOf(raw.timezone));
     const cfg = { enabled:true, plan:true, training:true, tasks:true, planTime:"08:00", trainingTime:"18:00", ...(raw.reminders || {}) };
-    if (!cfg.enabled) continue;
+    if (!cfg.enabled) return;
     const today = keyOf(p);
     const lockPrefix = `lock:${today}:${raw.userId}:${p.hour}:${p.minute}`;
     const sendOnce = async (kind, text) => {
@@ -132,7 +155,7 @@ export default async (req, context) => {
       }
     }
     } catch (e) { console.error("reminder", item.key, e?.message || e); }
-  }
+  });
 
   // Фиксированное окно в начале суток по UTC — не зависит от часовых поясов пользователей.
   if (now.getUTCHours() === 3 && now.getUTCMinutes() === 0) await cleanupOldLocks(store, todayUtc);
