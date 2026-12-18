@@ -3,7 +3,12 @@
 
 const tg = window.Telegram && window.Telegram.WebApp;
 const inTelegram = !!(tg && tg.initData);
-const state = { token: localStorage.getItem('token') || '', user: null, users: [], config: {}, tab: 'home', calMonth: null, openComp: null };
+const store = { // localStorage может быть недоступен (встроенные окна, приватный режим)
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
+};
+const state = { token: store.get('token') || '', user: null, users: [], config: {}, tab: 'home', calMonth: null, openComp: null };
 let chatTimer = null;
 
 // ---------- утилиты ----------
@@ -53,7 +58,29 @@ function modal(content) {
   const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) bg.remove(); } }, h('div', { class: 'modal' }, content));
   document.body.append(bg); return bg;
 }
-function confirmAction(text) { return window.confirm(text); }
+function confirmAction(text) {
+  return new Promise(resolve => {
+    const done = v => { m.remove(); resolve(v); };
+    const m = modal(h('div', { class: 'ask' }, art('lifebuoy', 'ask-art float'), h('p', { class: 'ask-text' }, text),
+      h('div', { class: 'row', style: 'justify-content:flex-end' },
+        h('button', { class: 'btn ghost', onclick: () => done(false) }, 'Отмена'),
+        h('button', { class: 'btn danger-solid', onclick: () => done(true) }, 'Да'))));
+    m.addEventListener('click', e => { if (e.target === m) resolve(false); });
+  });
+}
+function askText(title, value = '', multiline = false) {
+  return new Promise(resolve => {
+    const input = multiline ? h('textarea', {}, value) : h('input', { type: 'text', value });
+    const done = v => { m.remove(); resolve(v); };
+    const m = modal(h('form', { onsubmit: e => { e.preventDefault(); done(input.value); } },
+      h('h3', {}, title), input,
+      h('div', { class: 'row', style: 'justify-content:flex-end;margin-top:12px' },
+        h('button', { class: 'btn ghost', type: 'button', onclick: () => done(null) }, 'Отмена'),
+        h('button', { class: 'btn', type: 'submit' }, 'Сохранить'))));
+    m.addEventListener('click', e => { if (e.target === m) resolve(null); });
+    setTimeout(() => input.focus(), 50);
+  });
+}
 // Универсальное окно «создать / изменить»: fields = [{name,label,type,value,required,options,placeholder}]
 function editModal(title, fields, onSave) {
   const inputs = fields.map(f => {
@@ -71,7 +98,7 @@ function editModal(title, fields, onSave) {
   const first = m.querySelector('input,textarea'); if (first) first.focus();
 }
 const delBtn = (text, url, after) => h('button', { class: 'btn danger sm', onclick: safe(async () => {
-  if (!confirmAction(text)) return; await api('DELETE', url); if (after) after(); reload(); }) }, 'Удалить');
+  if (!await confirmAction(text)) return; await api('DELETE', url); if (after) after(); reload(); }) }, 'Удалить');
 const editBtn = onclick => h('button', { class: 'btn ghost sm', onclick }, '✎ Изменить');
 
 // ---------- согласие на обработку ПДн ----------
@@ -156,12 +183,12 @@ function renderAuth(mode = 'login', error = '', tgName = '') {
 }
 
 function onLoggedIn(r) {
-  state.token = r.token; localStorage.setItem('token', r.token); state.user = r.user;
+  state.token = r.token; store.set('token', r.token); state.user = r.user;
   if (inTelegram && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
   if (['admin', 'instructor'].includes(r.user.role) && state.tab === 'home') state.tab = 'admin';
   renderShell();
 }
-function logoutLocal() { state.token = ''; state.user = null; localStorage.removeItem('token'); renderAuth(); }
+function logoutLocal() { state.token = ''; state.user = null; store.del('token'); renderAuth(); }
 
 // ---------- каркас ----------
 const TABS = [
@@ -289,7 +316,7 @@ async function viewAttendance() {
   wrap.append(h('div', { class: 'card' },
     h('div', { class: 'spread' }, h('div', { style: 'flex:1;min-width:220px' }, select),
       h('button', { class: 'btn danger sm', onclick: safe(async () => {
-        if (!confirmAction('Удалить занятие и все отметки?')) return;
+        if (!await confirmAction('Удалить занятие и все отметки?')) return;
         await api('DELETE', `/api/trainings/${t.id}`); state.openTraining = null; reload(); }) }, 'Удалить')),
     h('div', { class: 'row', style: 'margin:10px 0' },
       h('span', { class: 'pill green' }, `Присутствуют: ${count('present')}`), h('span', { class: 'pill red' }, `Нет: ${count('absent')}`),
@@ -353,10 +380,10 @@ async function viewZavety() {
     zavety.map((z, i) => h('div', { class: 'list-item' }, h('div', { style: 'flex:1;min-width:200px' }, h('b', {}, `${i + 1}. `), z.text),
       h('div', { class: 'row' },
         h('button', { class: 'btn ghost sm', onclick: safe(async () => {
-          const text = prompt('Изменить текст завета', z.text); if (!text) return;
+          const text = await askText('Изменить текст завета', z.text, true); if (!text) return;
           await api('PATCH', `/api/zavety/${z.id}`, { text }); reload(); }) }, 'Изменить'),
         h('button', { class: 'btn danger sm', onclick: safe(async () => {
-          if (!confirmAction('Удалить завет и все отметки по нему?')) return;
+          if (!await confirmAction('Удалить завет и все отметки по нему?')) return;
           await api('DELETE', `/api/zavety/${z.id}`); reload(); }) }, 'Удалить'))))));
 
   // матрица зачёт / незачёт
@@ -463,7 +490,7 @@ async function viewCompetitionDetail(c) {
         isStaff() ? h('div', { class: 'row' },
           h('button', { class: 'btn ghost sm', onclick: () => competitionForm(c) }, 'Изменить'),
           h('button', { class: 'btn danger sm', onclick: safe(async () => {
-            if (!confirmAction('Удалить вместе с составом, тактикой и обсуждением?')) return;
+            if (!await confirmAction('Удалить вместе с составом, тактикой и обсуждением?')) return;
             await api('DELETE', `/api/competitions/${c.id}`); state.openComp = null; reload(); }) }, 'Удалить')) : null),
       h('p', { class: 'muted' }, h('span', { class: 'pill ' + (c.kind === 'event' ? 'blue' : 'orange') }, KIND[c.kind] || KIND.competition), ' ',
         fmtDate(c.date), c.time ? ' · сбор в ' + c.time : '', c.place ? ' · ' + c.place : ''),
@@ -622,7 +649,6 @@ async function viewHomework() {
 // ---------- Фото ----------
 async function viewPhotos() {
   const { photos } = await api('GET', '/api/photos');
-  const open = url => (inTelegram ? tg.openLink(url) : window.open(url, '_blank', 'noopener'));
   const wrap = h('div', {}, h('h2', {}, 'Фотографии с занятий'));
   if (isStaff()) wrap.append(h('form', { class: 'card', onsubmit: safe(async e => {
       e.preventDefault(); await api('POST', '/api/photos', formData(e.target)); toast('Альбом добавлен'); reload(); }) },
@@ -634,7 +660,8 @@ async function viewPhotos() {
   wrap.append(h('div', { class: 'card' },
     photos.length ? photos.map(p => h('div', { class: 'list-item' },
       h('div', {}, h('b', {}, '📷 ', p.title), p.date ? h('div', { class: 'muted small' }, fmtDate(p.date)) : null),
-      h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => open(p.url) }, 'Открыть папку'),
+      h('div', { class: 'row' }, h('a', { class: 'btn sm', href: p.url, target: '_blank', rel: 'noopener', style: 'text-decoration:none',
+        onclick: e => { if (inTelegram) { e.preventDefault(); tg.openLink(p.url); } } }, 'Открыть папку'),
         isStaff() ? editBtn(() => editModal('Изменить альбом', [
           { name: 'title', label: 'Название', value: p.title },
           { name: 'url', label: 'Ссылка', type: 'url', required: true, value: p.url },
@@ -655,15 +682,15 @@ async function viewSquad() {
           await api('PATCH', `/api/users/${u.id}`, { role: e.target.value }); toast('Роль изменена'); reload(); }) },
           Object.entries(ROLE).map(([k, v]) => h('option', { value: k, selected: u.role === k }, v))) : null,
         h('button', { class: 'btn ghost sm', onclick: safe(async () => {
-          const unit = prompt('Звено / класс', u.unit || ''); if (unit === null) return;
+          const unit = await askText('Звено / класс', u.unit || ''); if (unit === null) return;
           await api('PATCH', `/api/users/${u.id}`, { unit }); reload(); }) }, 'Звено'),
         admin && u.id !== state.user.id ? h('button', { class: 'btn ghost sm', onclick: safe(async () => {
-          if (!confirmAction(`Сбросить пароль для ${u.name}?`)) return;
+          if (!await confirmAction(`Сбросить пароль для ${u.name}?`)) return;
           const { password } = await api('POST', `/api/users/${u.id}/reset-password`);
           modal(h('div', {}, h('h3', {}, 'Новый пароль'), h('p', {}, `Логин: `, h('b', {}, u.login)), h('p', {}, 'Пароль: ', h('b', {}, password)),
             h('p', { class: 'muted small' }, 'Передайте лично и попросите сменить пароль в профиле.'))); }) }, 'Сбросить пароль') : null,
         admin && u.id !== state.user.id ? h('button', { class: 'btn danger sm', onclick: safe(async () => {
-          if (!confirmAction(`Удалить ${u.name} и все его данные?`)) return;
+          if (!await confirmAction(`Удалить ${u.name} и все его данные?`)) return;
           await api('DELETE', `/api/users/${u.id}`); reload(); }) }, 'Удалить') : null) : null))));
 }
 
@@ -689,7 +716,7 @@ async function viewProfile() {
     h('div', { class: 'card row' },
       h('button', { class: 'btn ghost', onclick: safe(async () => { await api('POST', '/api/logout').catch(() => {}); logoutLocal(); }) }, 'Выйти'),
       h('button', { class: 'btn danger', onclick: safe(async () => {
-        if (!confirmAction('Отозвать согласие на обработку персональных данных? Аккаунт и все ваши данные будут удалены без возможности восстановления.')) return;
+        if (!await confirmAction('Отозвать согласие на обработку персональных данных? Аккаунт и все ваши данные будут удалены без возможности восстановления.')) return;
         await api('DELETE', '/api/me'); logoutLocal(); toast('Аккаунт удалён'); }) }, 'Отозвать согласие и удалить аккаунт')));
 }
 
@@ -776,8 +803,8 @@ async function viewTests() {
           h('div', { class: 'seg' },
             h('button', { class: r.status === 'pass' ? 'on-green' : '', onclick: set(u.id, r.status === 'pass' ? null : 'pass', r.note) }, 'Зачёт'),
             h('button', { class: r.status === 'fail' ? 'on-red' : '', onclick: set(u.id, r.status === 'fail' ? null : 'fail', r.note) }, 'Незачёт')),
-          r.status ? h('button', { class: 'btn ghost sm', title: 'Комментарий', onclick: () => {
-            const note = prompt('Комментарий (результат, время, ошибки)', r.note || ''); if (note !== null) set(u.id, r.status, note)(); } }, '💬') : null));
+          r.status ? h('button', { class: 'btn ghost sm', title: 'Комментарий', onclick: async () => {
+            const note = await askText('Комментарий (результат, время, ошибки)', r.note || ''); if (note !== null) set(u.id, r.status, note)(); } }, '💬') : null));
     })));
   // сводная таблица
   wrap.append(h('div', { class: 'card' }, h('h3', {}, 'Сводка по всем зачётам'),
@@ -855,7 +882,7 @@ async function init() {
   try { state.config = await api('GET', '/api/config'); } catch {}
 
   if (state.token) {
-    try { state.user = (await api('GET', '/api/me')).user; return renderShell(); } catch { state.token = ''; localStorage.removeItem('token'); }
+    try { state.user = (await api('GET', '/api/me')).user; return renderShell(); } catch { state.token = ''; store.del('token'); }
   }
   if (inTelegram && state.config.telegram) {
     try {

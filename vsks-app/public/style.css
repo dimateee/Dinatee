@@ -351,3 +351,8 @@ main { position: relative; z-index: 1; }
   .hero { padding-bottom: 40px; }
   .hero-art { position: relative; display: block; width: 62%; max-width: 240px; margin: 4px 0 -16px auto; right: auto; bottom: auto; top: auto; }
 }
+
+/* Окна подтверждения */
+.ask { text-align: center; } .ask-art { width: 64px; height: 64px; display: block; margin: 0 auto 8px; }
+.ask-text { font-size: 1.05rem; font-weight: 500; margin: 6px 0 16px; }
+.btn.danger-solid { background: linear-gradient(120deg, #dc2626, #f43f5e); box-shadow: 0 4px 12px rgba(220, 38, 38, .3); }
