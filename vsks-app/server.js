@@ -16,6 +16,8 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const SESSION_DAYS = 30;
 const CONSENT_VERSION = '1.0';
 const INVITE_CODE = process.env.INVITE_CODE || '';   // код приглашения для регистрации (необязательно)
+const ADMIN_LOGIN = (process.env.ADMIN_LOGIN || 'admin').toLowerCase();
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const ORG_NAME = process.env.ORG_NAME || 'Школьный спасательный отряд «Авангард»';
 
 // ---------- хранилище ----------
@@ -24,7 +26,8 @@ function emptyDb() {
     users: [], sessions: {},
     trainings: [],      // {id,date,title,place,attendance:{userId:'present'|'absent'|'excused'}}
     zavety: [],         // {id,text,results:{userId:'pass'|'fail'}}
-    competitions: [],   // {id,title,date,place,description,teamSize,signups:{userId:'yes'|'maybe'|'no'},team:[userId]}
+    tests: [],          // зачёты: {id,title,description,date,results:{userId:{status:'pass'|'fail',note}}}
+    competitions: [],   // {id,kind,title,date,time,place,description,teamSize,signups,team:[userId],tactic:{text,stages:[{id,name,members,note}]}}
     messages: [],       // {id,compId,userId,text,at}
     homework: [],       // {id,title,text,due,createdAt,done:[userId]}
     photos: [],         // {id,title,url,date}
@@ -79,7 +82,7 @@ function currentUser(req) {
 }
 const publicUser = u => ({
   id: u.id, login: u.login, name: u.name, role: u.role, unit: u.unit || '',
-  tgLinked: !!u.tgId, consentAt: u.consentAt, createdAt: u.createdAt,
+  tgLinked: !!u.tgId, service: !!u.service, consentAt: u.consentAt, createdAt: u.createdAt,
 });
 
 // ---------- проверка данных Telegram WebApp ----------
@@ -154,7 +157,7 @@ route('POST', '/api/register', { public: true }, async (req, body) => {
   const { salt, hash } = hashPassword(password);
   const user = {
     id: id(), login, name, salt, hash, unit: str(body.unit, 60),
-    role: db.users.length === 0 ? 'admin' : 'member', // первый зарегистрированный — командир
+    role: db.users.some(u => u.role === 'admin') ? 'member' : 'admin', // первый зарегистрированный — командир
     minor: body.minor === true, parentName: str(body.parentName, 100),
     consentAt: new Date().toISOString(), consentVersion: CONSENT_VERSION,
     createdAt: new Date().toISOString(), tgId: null,
@@ -216,6 +219,8 @@ function removeUser(uid) {
   for (const t of Object.keys(db.sessions)) if (db.sessions[t].userId === uid) delete db.sessions[t];
   db.trainings.forEach(t => delete t.attendance[uid]);
   db.zavety.forEach(z => delete z.results[uid]);
+  db.tests.forEach(t => delete t.results[uid]);
+  db.competitions.forEach(c => (c.tactic && c.tactic.stages || []).forEach(st => { st.members = st.members.filter(x => x !== uid); }));
   db.competitions.forEach(c => { delete c.signups[uid]; c.team = c.team.filter(x => x !== uid); });
   db.messages = db.messages.filter(m => m.userId !== uid);
   db.homework.forEach(h => { h.done = h.done.filter(x => x !== uid); });
@@ -236,6 +241,18 @@ route('PATCH', '/api/users/:id', { staff: true }, async (req, body, user, p) => 
   if (body.name !== undefined && str(body.name, 100).length >= 2) target.name = str(body.name, 100);
   return { user: publicUser(target) };
 });
+route('POST', '/api/users', { staff: true }, async (req, body) => {
+  const login = str(body.login, 40).toLowerCase(); const name = str(body.name, 100);
+  if (!/^[a-z0-9_.-]{3,40}$/.test(login)) fail(400, 'Логин: 3–40 символов, латиница, цифры, _ . -');
+  if (name.length < 2) fail(400, 'Укажите фамилию и имя');
+  if (body.consentPaper !== true) fail(400, 'Отметьте, что письменное согласие на обработку ПДн получено');
+  if (db.users.some(u => u.login === login)) fail(409, 'Такой логин уже занят');
+  const password = typeof body.password === 'string' && body.password.length >= 6 ? body.password : crypto.randomBytes(5).toString('hex');
+  const u = { id: id(), login, name, ...hashPassword(password), role: 'member', unit: str(body.unit, 60), minor: body.minor === true,
+    parentName: '', consentAt: new Date().toISOString(), consentVersion: CONSENT_VERSION + ' (бумажное)', createdAt: new Date().toISOString(), tgId: null };
+  db.users.push(u);
+  return { user: publicUser(u), password };
+});
 route('POST', '/api/users/:id/reset-password', { admin: true }, async (req, body, user, p) => {
   const target = find(db.users, p.id);
   const password = crypto.randomBytes(5).toString('hex');
@@ -254,8 +271,15 @@ route('DELETE', '/api/users/:id', { admin: true }, async (req, body, user, p) =>
 route('GET', '/api/trainings', {}, async () => ({ trainings: [...db.trainings].sort((a, b) => b.date.localeCompare(a.date)) }));
 route('POST', '/api/trainings', { staff: true }, async (req, body) => {
   if (!isDate(body.date)) fail(400, 'Укажите дату');
-  const t = { id: id(), date: body.date, title: str(body.title, 120) || 'Занятие', place: str(body.place, 120), attendance: {} };
+  const t = { id: id(), date: body.date, time: str(body.time, 20), title: str(body.title, 120) || 'Занятие', place: str(body.place, 120), description: str(body.description, 2000), attendance: {} };
   db.trainings.push(t);
+  return { training: t };
+});
+route('PATCH', '/api/trainings/:id', { staff: true }, async (req, body, user, p) => {
+  const t = find(db.trainings, p.id);
+  if (isDate(body.date)) t.date = body.date;
+  for (const k of ['time', 'title', 'place', 'description']) if (body[k] !== undefined) t[k] = str(body[k], k === 'description' ? 2000 : 120);
+  if (!t.title) t.title = 'Занятие';
   return { training: t };
 });
 route('PUT', '/api/trainings/:id/attendance', { staff: true }, async (req, body, user, p) => {
@@ -292,13 +316,40 @@ route('DELETE', '/api/zavety/:id', { staff: true }, async (req, body, user, p) =
   find(db.zavety, p.id); db.zavety = db.zavety.filter(z => z.id !== p.id); return { ok: true };
 });
 
-// Соревнования, сбор состава, стратегия
+// Зачёты (нормативы): зачёт / незачёт с комментарием
+route('GET', '/api/tests', {}, async () => ({ tests: [...db.tests].sort((a, b) => (b.date || '').localeCompare(a.date || '')) }));
+route('POST', '/api/tests', { staff: true }, async (req, body) => {
+  const title = str(body.title, 150); if (!title) fail(400, 'Укажите название зачёта');
+  const t = { id: id(), title, description: str(body.description, 2000), date: isDate(body.date) ? body.date : '', results: {} };
+  db.tests.push(t); return { test: t };
+});
+route('PATCH', '/api/tests/:id', { staff: true }, async (req, body, user, p) => {
+  const t = find(db.tests, p.id);
+  if (str(body.title, 150)) t.title = str(body.title, 150);
+  if (body.description !== undefined) t.description = str(body.description, 2000);
+  if (body.date !== undefined) t.date = isDate(body.date) ? body.date : '';
+  return { test: t };
+});
+route('PUT', '/api/tests/:id/result', { staff: true }, async (req, body, user, p) => {
+  const t = find(db.tests, p.id); const uid = str(body.userId, 40);
+  if (!db.users.some(u => u.id === uid)) fail(400, 'Нет такого бойца');
+  if (body.status === null) delete t.results[uid];
+  else if (['pass', 'fail'].includes(body.status)) t.results[uid] = { status: body.status, note: str(body.note, 300) };
+  else fail(400, 'Неверный статус');
+  return { test: t };
+});
+route('DELETE', '/api/tests/:id', { staff: true }, async (req, body, user, p) => {
+  find(db.tests, p.id); db.tests = db.tests.filter(t => t.id !== p.id); return { ok: true };
+});
+
+// Соревнования и мероприятия, сбор состава, тактика, обсуждение
 route('GET', '/api/competitions', {}, async () => ({ competitions: [...db.competitions].sort((a, b) => a.date.localeCompare(b.date)) }));
 route('POST', '/api/competitions', { staff: true }, async (req, body) => {
   if (!isDate(body.date)) fail(400, 'Укажите дату');
   const title = str(body.title, 150); if (!title) fail(400, 'Укажите название');
-  const c = { id: id(), title, date: body.date, place: str(body.place, 150), description: str(body.description, 2000),
-    teamSize: Math.max(0, Math.min(50, Number(body.teamSize) || 0)), signups: {}, team: [] };
+  const c = { id: id(), kind: body.kind === 'event' ? 'event' : 'competition', title, date: body.date, time: str(body.time, 20),
+    place: str(body.place, 150), description: str(body.description, 2000),
+    teamSize: Math.max(0, Math.min(50, Number(body.teamSize) || 0)), signups: {}, team: [], tactic: { text: '', stages: [] } };
   db.competitions.push(c); return { competition: c };
 });
 route('PATCH', '/api/competitions/:id', { staff: true }, async (req, body, user, p) => {
@@ -308,7 +359,18 @@ route('PATCH', '/api/competitions/:id', { staff: true }, async (req, body, user,
   if (body.place !== undefined) c.place = str(body.place, 150);
   if (body.description !== undefined) c.description = str(body.description, 2000);
   if (body.teamSize !== undefined) c.teamSize = Math.max(0, Math.min(50, Number(body.teamSize) || 0));
+  if (body.kind !== undefined) c.kind = body.kind === 'event' ? 'event' : 'competition';
+  if (body.time !== undefined) c.time = str(body.time, 20);
   if (Array.isArray(body.team)) c.team = body.team.filter(uid => db.users.some(u => u.id === uid));
+  if (body.tactic && typeof body.tactic === 'object') {
+    const stages = Array.isArray(body.tactic.stages) ? body.tactic.stages.slice(0, 40) : [];
+    c.tactic = {
+      text: str(body.tactic.text, 5000),
+      stages: stages.map(st => ({ id: str(st.id, 20) || id(), name: str(st.name, 120) || 'Этап', note: str(st.note, 1000),
+        members: (Array.isArray(st.members) ? st.members : []).filter(uid => db.users.some(u => u.id === uid)) })),
+      updatedAt: new Date().toISOString(),
+    };
+  }
   return { competition: c };
 });
 route('PUT', '/api/competitions/:id/signup', {}, async (req, body, user, p) => {
@@ -347,6 +409,13 @@ route('POST', '/api/homework', { staff: true }, async (req, body) => {
   const h = { id: id(), title, text: str(body.text, 4000), due: isDate(body.due) ? body.due : '', createdAt: new Date().toISOString(), done: [] };
   db.homework.push(h); return { homework: h };
 });
+route('PATCH', '/api/homework/:id', { staff: true }, async (req, body, user, p) => {
+  const h = find(db.homework, p.id);
+  if (str(body.title, 150)) h.title = str(body.title, 150);
+  if (body.text !== undefined) h.text = str(body.text, 4000);
+  if (body.due !== undefined) h.due = isDate(body.due) ? body.due : '';
+  return { homework: h };
+});
 route('PUT', '/api/homework/:id/done', {}, async (req, body, user, p) => {
   const h = find(db.homework, p.id);
   h.done = h.done.filter(x => x !== user.id);
@@ -363,6 +432,13 @@ route('POST', '/api/photos', { staff: true }, async (req, body) => {
   if (!isUrl(body.url)) fail(400, 'Нужна ссылка, начинающаяся с https://');
   const ph = { id: id(), title: str(body.title, 150) || 'Фотоальбом', url: str(body.url, 500), date: isDate(body.date) ? body.date : '' };
   db.photos.push(ph); return { photo: ph };
+});
+route('PATCH', '/api/photos/:id', { staff: true }, async (req, body, user, p) => {
+  const ph = find(db.photos, p.id);
+  if (str(body.title, 150)) ph.title = str(body.title, 150);
+  if (body.url !== undefined) { if (!isUrl(body.url)) fail(400, 'Нужна ссылка, начинающаяся с https://'); ph.url = str(body.url, 500); }
+  if (body.date !== undefined) ph.date = isDate(body.date) ? body.date : '';
+  return { photo: ph };
 });
 route('DELETE', '/api/photos/:id', { staff: true }, async (req, body, user, p) => {
   find(db.photos, p.id); db.photos = db.photos.filter(x => x.id !== p.id); return { ok: true };
@@ -420,7 +496,34 @@ async function setupBotMenu() {
   } catch (e) { console.log('Не удалось настроить кнопку бота:', e.message); }
 }
 
+// ---------- аккаунт администратора ----------
+function ensureAdmin() {
+  let admin = db.users.find(u => u.login === ADMIN_LOGIN);
+  if (admin) {
+    if (ADMIN_PASSWORD) Object.assign(admin, hashPassword(ADMIN_PASSWORD));
+    if (admin.role !== 'admin') admin.role = 'admin';
+    admin.service = true;
+    if (ADMIN_PASSWORD) { saveDb(); console.log(`Администратор «${ADMIN_LOGIN}»: пароль обновлён из ADMIN_PASSWORD`); }
+    return;
+  }
+  if (!ADMIN_PASSWORD && db.users.some(u => u.role === 'admin')) return;
+  const password = ADMIN_PASSWORD || crypto.randomBytes(6).toString('base64url');
+  db.users.push({
+    id: id(), login: ADMIN_LOGIN, name: 'Администратор', ...hashPassword(password), role: 'admin', unit: 'Командование', service: true,
+    minor: false, parentName: '', consentAt: new Date().toISOString(), consentVersion: CONSENT_VERSION,
+    createdAt: new Date().toISOString(), tgId: null,
+  });
+  saveDb();
+  console.log('==============================================');
+  console.log(' Создан аккаунт администратора');
+  console.log(` Логин:  ${ADMIN_LOGIN}`);
+  console.log(ADMIN_PASSWORD ? ' Пароль: из переменной ADMIN_PASSWORD' : ` Пароль: ${password}   (смените в профиле!)`);
+  console.log('==============================================');
+}
+
 loadDb();
+for (const c of db.competitions) { c.kind = c.kind || 'competition'; c.tactic = c.tactic || { text: '', stages: [] }; }
+ensureAdmin();
 server.listen(PORT, () => {
   console.log(`ШСО «Авангард»: http://localhost:${PORT}`);
   setupBotMenu();

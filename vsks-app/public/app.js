@@ -45,7 +45,7 @@ const isStaff = () => state.user && ['admin', 'instructor'].includes(state.user.
 const userName = uid => (state.users.find(u => u.id === uid) || { name: 'Бывший участник' }).name;
 const ROLE = { admin: 'Командир', instructor: 'Инструктор', member: 'Боец' };
 const sortedUsers = () => [...state.users].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-const members = () => sortedUsers();
+const members = () => sortedUsers().filter(u => !u.service); // служебный админ — не боец
 function field(label, input) { return h('label', { class: 'field' }, h('span', {}, label), input); }
 function formData(form) { return Object.fromEntries(new FormData(form).entries()); }
 function modal(content) {
@@ -53,6 +53,25 @@ function modal(content) {
   document.body.append(bg); return bg;
 }
 function confirmAction(text) { return window.confirm(text); }
+// Универсальное окно «создать / изменить»: fields = [{name,label,type,value,required,options,placeholder}]
+function editModal(title, fields, onSave) {
+  const inputs = fields.map(f => {
+    let el;
+    if (f.type === 'textarea') el = h('textarea', { name: f.name, required: f.required, placeholder: f.placeholder }, f.value || '');
+    else if (f.type === 'select') el = h('select', { name: f.name }, f.options.map(([v, l]) => h('option', { value: v, selected: v === f.value }, l)));
+    else el = h('input', { type: f.type || 'text', name: f.name, required: f.required, placeholder: f.placeholder,
+      value: f.value === undefined || f.value === null ? null : f.value, min: f.min, max: f.max });
+    return field(f.label, el);
+  });
+  const m = modal(h('form', { onsubmit: safe(async e => { e.preventDefault(); await onSave(formData(e.target)); m.remove(); reload(); }) },
+    h('h3', {}, title), inputs,
+    h('div', { class: 'row' }, h('button', { class: 'btn', type: 'submit' }, 'Сохранить'),
+      h('button', { class: 'btn ghost', type: 'button', onclick: () => m.remove() }, 'Отмена'))));
+  const first = m.querySelector('input,textarea'); if (first) first.focus();
+}
+const delBtn = (text, url, after) => h('button', { class: 'btn danger sm', onclick: safe(async () => {
+  if (!confirmAction(text)) return; await api('DELETE', url); if (after) after(); reload(); }) }, 'Удалить');
+const editBtn = onclick => h('button', { class: 'btn ghost sm', onclick }, '✎ Изменить');
 
 // ---------- согласие на обработку ПДн ----------
 function consentText() {
@@ -136,24 +155,28 @@ function renderAuth(mode = 'login', error = '', tgName = '') {
 function onLoggedIn(r) {
   state.token = r.token; localStorage.setItem('token', r.token); state.user = r.user;
   if (inTelegram && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+  if (['admin', 'instructor'].includes(r.user.role) && state.tab === 'home') state.tab = 'admin';
   renderShell();
 }
 function logoutLocal() { state.token = ''; state.user = null; localStorage.removeItem('token'); renderAuth(); }
 
 // ---------- каркас ----------
 const TABS = [
-  ['home', 'Главная'], ['attendance', 'Посещаемость'], ['zavety', 'Заветы'], ['calendar', 'Календарь'],
-  ['competitions', 'Соревнования'], ['homework', 'Задание на дом'], ['photos', 'Фото'], ['squad', 'Отряд'], ['profile', 'Профиль'],
+  ['home', 'Главная'], ['admin', '⚙ Админ', 'staff'], ['schedule', 'Расписание'], ['attendance', 'Посещаемость'], ['zavety', 'Заветы'],
+  ['tests', 'Зачёты'], ['calendar', 'Календарь'], ['competitions', 'Мероприятия'], ['homework', 'Задание на дом'],
+  ['photos', 'Фото'], ['squad', 'Отряд'], ['profile', 'Профиль'],
 ];
+const visibleTabs = () => TABS.filter(t => t[2] !== 'staff' || isStaff());
 async function renderShell() {
   const app = document.getElementById('app'); app.innerHTML = '';
-  const nav = h('nav', { class: 'nav' }, TABS.map(([key, label]) =>
+  if (!visibleTabs().some(t => t[0] === state.tab)) state.tab = 'home';
+  const nav = h('nav', { class: 'nav' }, visibleTabs().map(([key, label]) =>
     h('button', { class: state.tab === key ? 'active' : '', 'data-tab': key, onclick: () => go(key) }, label)));
   app.append(
     h('header', { class: 'top' },
       h('div', { class: 'top-row' }, h('img', { src: '/logo.jpg', alt: '' }),
         h('div', { class: 'brand' }, h('b', {}, 'ШСО «Авангард»'), h('span', {}, 'Школьный спасательный отряд')),
-        h('button', { class: 'me-btn', onclick: () => go('profile') }, state.user.name)),
+        h('button', { class: 'me-btn', onclick: () => go('profile') }, state.user.role === 'admin' ? '⭐ ' : '', state.user.name)),
       nav),
     h('div', { class: 'stripe' }),
     h('main', { id: 'main' }));
@@ -201,8 +224,11 @@ async function viewHome() {
       h('div', { class: 'card', style: 'cursor:pointer', onclick: () => go('homework') },
         h('div', { class: 'muted small' }, 'Невыполненные задания'), h('div', { class: 'stat' }, openHw.length),
         h('div', { class: 'muted small' }, openHw[0] ? openHw[0].title : 'Всё сделано 👍'))),
+    (() => { const nt = trainings.filter(t => t.date >= todayStr()).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')))[0];
+      return nt ? h('div', { class: 'card', style: 'cursor:pointer', onclick: () => go('schedule') }, h('div', { class: 'muted small' }, 'Следующее занятие'),
+        h('b', {}, nt.title), h('div', { class: 'muted small' }, fmtDate(nt.date), nt.time ? ' · ' + nt.time : '', nt.place ? ' · ' + nt.place : '')) : null; })(),
     h('div', { class: 'card' },
-      h('div', { class: 'spread' }, h('h3', {}, 'Ближайшие соревнования'), h('button', { class: 'btn ghost sm', onclick: () => go('calendar') }, 'Календарь')),
+      h('div', { class: 'spread' }, h('h3', {}, 'Ближайшие соревнования и мероприятия'), h('button', { class: 'btn ghost sm', onclick: () => go('calendar') }, 'Календарь')),
       next.length ? next.slice(0, 4).map(c => h('div', { class: 'list-item' },
         h('div', {}, h('b', {}, c.title), h('div', { class: 'muted small' }, fmtDate(c.date), c.place ? ' · ' + c.place : '')),
         h('div', { class: 'row' }, signupPill(c.signups[me]), h('button', { class: 'btn sm', onclick: () => openCompetition(c.id) }, 'Открыть'))))
@@ -378,18 +404,20 @@ async function viewCalendar() {
 }
 
 // ---------- Соревнования: сбор состава и стратегия ----------
-function competitionForm(c) {
-  const m = modal(h('form', { onsubmit: safe(async e => {
-      e.preventDefault(); const d = formData(e.target);
-      if (c) await api('PATCH', `/api/competitions/${c.id}`, d); else await api('POST', '/api/competitions', d);
-      m.remove(); toast(c ? 'Сохранено' : 'Соревнование добавлено'); reload(); }) },
-    h('h3', {}, c ? 'Редактировать соревнование' : 'Новое соревнование'),
-    field('Название', h('input', { type: 'text', name: 'title', required: true, value: c ? c.title : null })),
-    field('Дата', h('input', { type: 'date', name: 'date', required: true, value: c ? c.date : null })),
-    field('Место', h('input', { type: 'text', name: 'place', value: c ? c.place : null })),
-    field('Сколько человек в команде (0 — не ограничено)', h('input', { type: 'number', name: 'teamSize', min: 0, max: 50, value: c ? c.teamSize : 0 })),
-    field('Описание, этапы, что взять с собой', h('textarea', { name: 'description' }, c ? c.description : '')),
-    h('div', { class: 'row' }, h('button', { class: 'btn', type: 'submit' }, 'Сохранить'), h('button', { class: 'btn ghost', type: 'button', onclick: () => m.remove() }, 'Отмена'))));
+const KIND = { competition: 'Соревнование', event: 'Мероприятие' };
+function competitionForm(c, kind) {
+  editModal(c ? 'Редактировать' : 'Новое соревнование / мероприятие', [
+    { name: 'kind', label: 'Тип', type: 'select', value: c ? c.kind : (kind || 'competition'), options: Object.entries(KIND) },
+    { name: 'title', label: 'Название', required: true, value: c && c.title },
+    { name: 'date', label: 'Дата', type: 'date', required: true, value: c && c.date },
+    { name: 'time', label: 'Время сбора', type: 'time', value: c && c.time },
+    { name: 'place', label: 'Место', value: c && c.place },
+    { name: 'teamSize', label: 'Сколько человек в команде (0 — не ограничено)', type: 'number', min: 0, max: 50, value: c ? c.teamSize : 0 },
+    { name: 'description', label: 'Описание, этапы, что взять с собой', type: 'textarea', value: c && c.description },
+  ], async d => {
+    if (c) await api('PATCH', `/api/competitions/${c.id}`, d); else await api('POST', '/api/competitions', d);
+    toast(c ? 'Сохранено' : 'Добавлено');
+  });
 }
 
 async function viewCompetitions() {
@@ -398,12 +426,13 @@ async function viewCompetitions() {
   const upcoming = competitions.filter(c => c.date >= today); const past = competitions.filter(c => c.date < today).reverse();
   if (state.openComp && competitions.some(c => c.id === state.openComp)) return viewCompetitionDetail(competitions.find(c => c.id === state.openComp));
   const item = c => h('div', { class: 'list-item' },
-    h('div', {}, h('b', {}, c.title), h('div', { class: 'muted small' }, fmtDate(c.date), c.place ? ' · ' + c.place : '',
+    h('div', {}, h('b', {}, c.title), h('div', { class: 'muted small' }, KIND[c.kind] || '', ' · ', fmtDate(c.date), c.place ? ' · ' + c.place : '',
       ` · едут: ${Object.values(c.signups).filter(v => v === 'yes').length}`, c.team.length ? ` · в составе: ${c.team.length}` : '')),
     h('div', { class: 'row' }, signupPill(c.signups[me]), h('button', { class: 'btn sm', onclick: () => openCompetition(c.id) }, 'Открыть')));
   return h('div', {},
-    h('div', { class: 'spread' }, h('h2', {}, 'Соревнования'),
-      isStaff() ? h('button', { class: 'btn orange sm', onclick: () => competitionForm() }, '+ Соревнование') : null),
+    h('div', { class: 'spread' }, h('h2', {}, 'Соревнования и мероприятия'),
+      isStaff() ? h('div', { class: 'row' }, h('button', { class: 'btn orange sm', onclick: () => competitionForm(null, 'competition') }, '+ Соревнование'),
+        h('button', { class: 'btn sm', onclick: () => competitionForm(null, 'event') }, '+ Мероприятие')) : null),
     h('div', { class: 'card' }, h('h3', {}, 'Предстоящие'), upcoming.length ? upcoming.map(item) : h('div', { class: 'empty' }, 'Нет запланированных')),
     past.length ? h('div', { class: 'card' }, h('h3', {}, 'Прошедшие'), past.map(item)) : null);
 }
@@ -414,15 +443,16 @@ async function viewCompetitionDetail(c) {
   const signup = s => safe(async () => { await api('PUT', `/api/competitions/${c.id}/signup`, { status: c.signups[me] === s ? null : s }); reload(); });
   const answered = s => members().filter(u => c.signups[u.id] === s);
   const wrap = h('div', {},
-    h('button', { class: 'btn ghost sm', style: 'margin-bottom:10px', onclick: () => { state.openComp = null; reload(); } }, '‹ Все соревнования'),
+    h('button', { class: 'btn ghost sm', style: 'margin-bottom:10px', onclick: () => { state.openComp = null; reload(); } }, '‹ Все мероприятия'),
     h('div', { class: 'card' },
       h('div', { class: 'spread' }, h('h2', { style: 'margin:0' }, c.title),
         isStaff() ? h('div', { class: 'row' },
           h('button', { class: 'btn ghost sm', onclick: () => competitionForm(c) }, 'Изменить'),
           h('button', { class: 'btn danger sm', onclick: safe(async () => {
-            if (!confirmAction('Удалить соревнование вместе с обсуждением?')) return;
+            if (!confirmAction('Удалить вместе с составом, тактикой и обсуждением?')) return;
             await api('DELETE', `/api/competitions/${c.id}`); state.openComp = null; reload(); }) }, 'Удалить')) : null),
-      h('p', { class: 'muted' }, fmtDate(c.date), c.place ? ' · ' + c.place : ''),
+      h('p', { class: 'muted' }, h('span', { class: 'pill ' + (c.kind === 'event' ? 'blue' : 'orange') }, KIND[c.kind] || KIND.competition), ' ',
+        fmtDate(c.date), c.time ? ' · сбор в ' + c.time : '', c.place ? ' · ' + c.place : ''),
       c.description ? h('p', { style: 'white-space:pre-wrap' }, c.description) : null,
       h('h3', {}, 'Вы участвуете?'),
       h('div', { class: 'seg' },
@@ -436,6 +466,7 @@ async function viewCompetitionDetail(c) {
             h('div', { class: 'small', style: 'margin-top:4px' }, answered(k).map(u => u.name).join(', ') || '—'))),
         h('div', { class: 'small muted' }, `Не ответили: ${members().filter(u => !c.signups[u.id]).map(u => u.name).join(', ') || 'все ответили'}`)),
       teamCard(c)),
+    tacticCard(c),
     strategyCard(c));
   return wrap;
 }
@@ -457,6 +488,59 @@ function teamCard(c) {
     members().sort((a, b) => order[c.signups[a.id]] - order[c.signups[b.id]]).map(u => h('label', { class: 'check', style: 'margin:6px 0' },
       h('input', { type: 'checkbox', checked: c.team.includes(u.id), onchange: toggle(u.id) }),
       h('span', { style: 'flex:1' }, u.name), signupPill(c.signups[u.id]))));
+}
+function tacticCard(c) {
+  const t = c.tactic || { text: '', stages: [] };
+  const me = state.user.id;
+  const myStages = t.stages.filter(st => st.members.includes(me));
+  return h('div', { class: 'card' },
+    h('div', { class: 'spread' }, h('h3', { style: 'margin:0' }, 'Тактика'),
+      isStaff() ? h('button', { class: 'btn orange sm', onclick: () => tacticEditor(c) }, t.stages.length || t.text ? '✎ Редактировать тактику' : '+ Составить тактику') : null),
+    myStages.length ? h('div', { class: 'note', style: 'margin-top:10px' }, 'Ваши этапы: ', h('b', {}, myStages.map(st => st.name).join(', '))) : null,
+    t.text ? h('p', { style: 'white-space:pre-wrap' }, t.text) : null,
+    t.stages.length ? t.stages.map((st, i) => h('div', { class: 'list-item', style: 'align-items:flex-start' },
+      h('div', { style: 'flex:1;min-width:200px' }, h('b', {}, `${i + 1}. ${st.name}`),
+        st.note ? h('div', { class: 'small muted', style: 'white-space:pre-wrap' }, st.note) : null),
+      h('div', { class: 'row', style: 'max-width:60%' }, st.members.length
+        ? st.members.map(uid => h('span', { class: 'pill ' + (uid === me ? 'orange' : 'blue') }, userName(uid)))
+        : h('span', { class: 'pill grey' }, 'никто не назначен'))))
+      : (!t.text ? h('div', { class: 'empty' }, isStaff() ? 'Распределите бойцов по этапам и опишите план' : 'Командир ещё не составил тактику') : null),
+    t.updatedAt ? h('div', { class: 'small muted', style: 'margin-top:6px' }, 'Обновлено: ', new Date(t.updatedAt).toLocaleString('ru-RU')) : null);
+}
+function tacticEditor(c) {
+  const draft = JSON.parse(JSON.stringify(c.tactic || { text: '', stages: [] }));
+  const pool = c.team.length ? c.team : members().map(u => u.id); // сначала утверждённый состав
+  const body = h('div', {});
+  const textArea = h('textarea', { style: 'min-height:100px', placeholder: 'Общий план: распределение ролей, порядок прохождения, запасные варианты…', oninput: e => { draft.text = e.target.value; } }, draft.text);
+  const draw = () => {
+    body.innerHTML = '';
+    draft.stages.forEach((st, i) => body.append(h('div', { class: 'card', style: 'padding:12px;margin-bottom:10px' },
+      h('div', { class: 'row' },
+        h('input', { type: 'text', value: st.name, placeholder: 'Этап / роль', style: 'flex:1', oninput: e => { st.name = e.target.value; } }),
+        h('button', { class: 'btn ghost sm', type: 'button', disabled: i === 0, onclick: () => { draft.stages.splice(i - 1, 0, draft.stages.splice(i, 1)[0]); draw(); } }, '↑'),
+        h('button', { class: 'btn ghost sm', type: 'button', disabled: i === draft.stages.length - 1, onclick: () => { draft.stages.splice(i + 1, 0, draft.stages.splice(i, 1)[0]); draw(); } }, '↓'),
+        h('button', { class: 'btn danger sm', type: 'button', onclick: () => { draft.stages.splice(i, 1); draw(); } }, '✕')),
+      h('div', { class: 'row', style: 'margin:8px 0' }, pool.map(uid => h('button', {
+        type: 'button', class: 'pill ' + (st.members.includes(uid) ? 'blue' : 'grey'), style: 'border:0;cursor:pointer;padding:5px 10px',
+        onclick: () => { st.members = st.members.includes(uid) ? st.members.filter(x => x !== uid) : [...st.members, uid]; draw(); } },
+        (st.members.includes(uid) ? '✓ ' : '') + userName(uid)))),
+      h('textarea', { placeholder: 'Заметка к этапу: что делать, на что обратить внимание', style: 'min-height:50px', oninput: e => { st.note = e.target.value; } }, st.note || ''))));
+  };
+  draw();
+  const m = modal(h('div', {},
+    h('h3', {}, 'Тактика: ' + c.title),
+    c.team.length ? h('p', { class: 'small muted' }, 'Показан утверждённый состав. Нажмите на имя, чтобы назначить на этап.')
+      : h('p', { class: 'small muted' }, 'Состав не утверждён — показаны все бойцы. Нажмите на имя, чтобы назначить.'),
+    field('Общий план', textArea),
+    h('b', {}, 'Этапы и роли'), h('div', { style: 'margin-top:8px' }, body),
+    h('div', { class: 'row', style: 'margin-bottom:12px' },
+      h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { draft.stages.push({ id: Math.random().toString(36).slice(2, 10), name: '', note: '', members: [] }); draw(); } }, '+ Этап'),
+      ['ПМП', 'Водный этап', 'Поисково-спасательный', 'Узлы', 'Капитан'].map(n => h('button', { class: 'btn ghost sm', type: 'button',
+        onclick: () => { draft.stages.push({ id: Math.random().toString(36).slice(2, 10), name: n, note: '', members: [] }); draw(); } }, '+ ' + n))),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn', onclick: safe(async () => {
+        await api('PATCH', `/api/competitions/${c.id}`, { tactic: draft }); m.remove(); toast('Тактика сохранена'); reload(); }) }, 'Сохранить тактику'),
+      h('button', { class: 'btn ghost', onclick: () => m.remove() }, 'Отмена'))));
 }
 function strategyCard(c) {
   const box = h('div', { class: 'chat' }, h('div', { class: 'empty' }, 'Загрузка…'));
@@ -480,7 +564,7 @@ function strategyCard(c) {
   setTimeout(safe(async () => { await load(); box.scrollTop = box.scrollHeight; }), 0);
   stopChat(); chatTimer = setInterval(() => load().catch(() => {}), 8000);
   const input = h('textarea', { name: 'text', placeholder: 'Ваше предложение по стратегии, распределению этапов…', style: 'min-height:60px', required: true });
-  return h('div', { class: 'card' }, h('h3', {}, 'Обсуждение стратегии'), box,
+  return h('div', { class: 'card' }, h('h3', {}, 'Обсуждение тактики'), box,
     h('form', { style: 'margin-top:8px', onsubmit: safe(async e => {
         e.preventDefault(); await api('POST', `/api/competitions/${c.id}/messages`, { text: input.value }); input.value = ''; await load(); box.scrollTop = box.scrollHeight; }) },
       input, h('button', { class: 'btn', type: 'submit', style: 'margin-top:6px' }, 'Отправить')));
@@ -490,7 +574,7 @@ function stopChat() { if (chatTimer) { clearInterval(chatTimer); chatTimer = nul
 // ---------- Задание на дом ----------
 async function viewHomework() {
   const { homework } = await api('GET', '/api/homework');
-  const me = state.user.id; const total = state.users.length;
+  const me = state.user.id; const total = members().length;
   const wrap = h('div', {}, h('h2', {}, 'Задание на дом'));
   if (isStaff()) wrap.append(h('form', { class: 'card', onsubmit: safe(async e => {
       e.preventDefault(); await api('POST', '/api/homework', formData(e.target)); toast('Задание выдано'); reload(); }) },
@@ -511,8 +595,11 @@ async function viewHomework() {
           await api('PUT', `/api/homework/${hw.id}/done`, { done: e.target.checked }); reload(); }) }), h('span', {}, done ? 'Выполнено' : 'Отметить выполненным')),
         isStaff() ? h('div', { class: 'row' },
           h('span', { class: 'small muted', title: hw.done.map(userName).join(', ') }, `выполнили ${hw.done.length} из ${total}`),
-          h('button', { class: 'btn danger sm', onclick: safe(async () => {
-            if (!confirmAction('Удалить задание?')) return; await api('DELETE', `/api/homework/${hw.id}`); reload(); }) }, 'Удалить')) : null),
+          editBtn(() => editModal('Изменить задание', [
+            { name: 'title', label: 'Тема', required: true, value: hw.title },
+            { name: 'text', label: 'Что сделать', type: 'textarea', value: hw.text },
+            { name: 'due', label: 'Срок', type: 'date', value: hw.due }], d => api('PATCH', `/api/homework/${hw.id}`, d))),
+          delBtn('Удалить задание?', `/api/homework/${hw.id}`)) : null),
       isStaff() && hw.done.length ? h('div', { class: 'small muted', style: 'margin-top:6px' }, 'Выполнили: ' + hw.done.map(userName).join(', ')) : null));
   });
   return wrap;
@@ -534,8 +621,11 @@ async function viewPhotos() {
     photos.length ? photos.map(p => h('div', { class: 'list-item' },
       h('div', {}, h('b', {}, '📷 ', p.title), p.date ? h('div', { class: 'muted small' }, fmtDate(p.date)) : null),
       h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => open(p.url) }, 'Открыть папку'),
-        isStaff() ? h('button', { class: 'btn danger sm', onclick: safe(async () => {
-          if (!confirmAction('Убрать ссылку на альбом?')) return; await api('DELETE', `/api/photos/${p.id}`); reload(); }) }, 'Удалить') : null)))
+        isStaff() ? editBtn(() => editModal('Изменить альбом', [
+          { name: 'title', label: 'Название', value: p.title },
+          { name: 'url', label: 'Ссылка', type: 'url', required: true, value: p.url },
+          { name: 'date', label: 'Дата', type: 'date', value: p.date }], d => api('PATCH', `/api/photos/${p.id}`, d))) : null,
+        isStaff() ? delBtn('Убрать ссылку на альбом?', `/api/photos/${p.id}`) : null)))
       : h('div', { class: 'empty' }, 'Альбомов пока нет')));
   return wrap;
 }
@@ -589,8 +679,153 @@ async function viewProfile() {
         await api('DELETE', '/api/me'); logoutLocal(); toast('Аккаунт удалён'); }) }, 'Отозвать согласие и удалить аккаунт')));
 }
 
-const VIEWS = { home: viewHome, attendance: viewAttendance, zavety: viewZavety, calendar: viewCalendar, competitions: viewCompetitions,
-  homework: viewHomework, photos: viewPhotos, squad: viewSquad, profile: viewProfile };
+// ---------- Расписание ----------
+function trainingForm(t) {
+  editModal(t ? 'Изменить занятие' : 'Новое занятие в расписании', [
+    { name: 'date', label: 'Дата', type: 'date', required: true, value: t ? t.date : todayStr() },
+    { name: 'time', label: 'Время', type: 'time', value: t && t.time },
+    { name: 'title', label: 'Тема', value: t && t.title, placeholder: 'Тренировка: узлы' },
+    { name: 'place', label: 'Место', value: t && t.place, placeholder: 'Спортзал / 205 ПСО' },
+    { name: 'description', label: 'Что взять / план занятия', type: 'textarea', value: t && t.description },
+  ], async d => { if (t) await api('PATCH', `/api/trainings/${t.id}`, d); else await api('POST', '/api/trainings', d); toast('Сохранено'); });
+}
+async function viewSchedule() {
+  const [{ trainings }, { competitions }] = await Promise.all([api('GET', '/api/trainings'), api('GET', '/api/competitions')]);
+  const today = todayStr();
+  const items = [
+    ...trainings.map(t => ({ type: 'training', date: t.date, time: t.time || '', obj: t })),
+    ...competitions.map(c => ({ type: 'comp', date: c.date, time: c.time || '', obj: c })),
+  ].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const upcoming = items.filter(i => i.date >= today);
+  const past = trainings.filter(t => t.date < today).slice(0, 10);
+  const row = i => {
+    const o = i.obj;
+    if (i.type === 'comp') return h('div', { class: 'list-item' },
+      h('div', {}, h('span', { class: 'pill orange' }, KIND[o.kind] || 'Соревнование'), ' ', h('b', {}, o.title),
+        h('div', { class: 'muted small' }, fmtDate(o.date), o.time ? ' · ' + o.time : '', o.place ? ' · ' + o.place : '')),
+      h('button', { class: 'btn sm', onclick: () => openCompetition(o.id) }, 'Открыть'));
+    return h('div', { class: 'list-item', style: 'align-items:flex-start' },
+      h('div', { style: 'flex:1;min-width:200px' }, h('span', { class: 'pill blue' }, 'Занятие'), ' ', h('b', {}, o.title),
+        h('div', { class: 'muted small' }, fmtDate(o.date), o.time ? ' · ' + o.time : '', o.place ? ' · ' + o.place : ''),
+        o.description ? h('div', { class: 'small', style: 'white-space:pre-wrap;margin-top:4px' }, o.description) : null),
+      isStaff() ? h('div', { class: 'row' }, editBtn(() => trainingForm(o)), delBtn('Удалить занятие из расписания?', `/api/trainings/${o.id}`)) : null);
+  };
+  return h('div', {},
+    h('div', { class: 'spread' }, h('h2', {}, 'Расписание'),
+      isStaff() ? h('button', { class: 'btn orange sm', onclick: () => trainingForm() }, '+ Занятие') : null),
+    h('div', { class: 'card' }, h('h3', {}, 'Ближайшее'), upcoming.length ? upcoming.map(row) : h('div', { class: 'empty' }, 'Расписание пока пустое')),
+    past.length ? h('div', { class: 'card' }, h('h3', {}, 'Прошедшие занятия'), past.map(t => row({ type: 'training', obj: t }))) : null);
+}
+
+// ---------- Зачёты ----------
+function testForm(t) {
+  editModal(t ? 'Изменить зачёт' : 'Новый зачёт', [
+    { name: 'title', label: 'Название', required: true, value: t && t.title, placeholder: 'Например: вязка узлов на время' },
+    { name: 'date', label: 'Дата сдачи', type: 'date', value: t && t.date },
+    { name: 'description', label: 'Требования / норматив', type: 'textarea', value: t && t.description },
+  ], async d => { if (t) await api('PATCH', `/api/tests/${t.id}`, d); else await api('POST', '/api/tests', d); toast('Сохранено'); });
+}
+async function viewTests() {
+  const { tests } = await api('GET', '/api/tests');
+  const me = state.user.id;
+  const wrap = h('div', {}, h('div', { class: 'spread' }, h('h2', {}, 'Зачёты'),
+    isStaff() ? h('button', { class: 'btn orange sm', onclick: () => testForm() }, '+ Зачёт') : null));
+  if (!tests.length) { wrap.append(h('div', { class: 'empty' }, 'Зачётов пока нет')); return wrap; }
+  if (!isStaff()) {
+    const passed = tests.filter(t => (t.results[me] || {}).status === 'pass').length;
+    wrap.append(h('div', { class: 'card' }, h('b', {}, `Сдано ${passed} из ${tests.length}`),
+      h('div', { class: 'bar', style: 'margin:8px 0 4px' }, h('i', { style: `width:${passed / tests.length * 100}%` })),
+      tests.map(t => { const r = t.results[me] || {};
+        return h('div', { class: 'list-item', style: 'align-items:flex-start' },
+          h('div', { style: 'flex:1;min-width:200px' }, h('b', {}, t.title), t.date ? h('span', { class: 'muted small' }, ' · ' + fmtDate(t.date)) : null,
+            t.description ? h('div', { class: 'small muted', style: 'white-space:pre-wrap' }, t.description) : null,
+            r.note ? h('div', { class: 'small' }, 'Комментарий: ', r.note) : null),
+          zavetPill(r.status)); })));
+    return wrap;
+  }
+  const sel = tests.some(t => t.id === state.openTest) ? state.openTest : tests[0].id;
+  const t = tests.find(x => x.id === sel);
+  const set = (uid, status, note) => safe(async () => { await api('PUT', `/api/tests/${t.id}/result`, { userId: uid, status, note }); reload(); });
+  const cnt = st => Object.values(t.results).filter(r => r.status === st).length;
+  wrap.append(h('div', { class: 'card' },
+    h('div', { class: 'spread' },
+      h('select', { style: 'flex:1;min-width:200px', onchange: e => { state.openTest = e.target.value; reload(); } },
+        tests.map(x => h('option', { value: x.id, selected: x.id === sel }, (x.date ? fmtDate(x.date) + ' — ' : '') + x.title))),
+      h('div', { class: 'row' }, editBtn(() => testForm(t)), delBtn('Удалить зачёт со всеми отметками?', `/api/tests/${t.id}`, () => { state.openTest = null; }))),
+    t.description ? h('p', { class: 'small muted', style: 'white-space:pre-wrap' }, t.description) : null,
+    h('div', { class: 'row', style: 'margin:10px 0' }, h('span', { class: 'pill green' }, `Зачёт: ${cnt('pass')}`),
+      h('span', { class: 'pill red' }, `Незачёт: ${cnt('fail')}`), h('span', { class: 'pill grey' }, `Не сдавали: ${members().length - cnt('pass') - cnt('fail')}`)),
+    members().map(u => { const r = t.results[u.id] || {};
+      return h('div', { class: 'list-item' },
+        h('div', { style: 'flex:1;min-width:150px' }, u.name, r.note ? h('div', { class: 'small muted' }, r.note) : null),
+        h('div', { class: 'row' },
+          h('div', { class: 'seg' },
+            h('button', { class: r.status === 'pass' ? 'on-green' : '', onclick: set(u.id, r.status === 'pass' ? null : 'pass', r.note) }, 'Зачёт'),
+            h('button', { class: r.status === 'fail' ? 'on-red' : '', onclick: set(u.id, r.status === 'fail' ? null : 'fail', r.note) }, 'Незачёт')),
+          r.status ? h('button', { class: 'btn ghost sm', title: 'Комментарий', onclick: () => {
+            const note = prompt('Комментарий (результат, время, ошибки)', r.note || ''); if (note !== null) set(u.id, r.status, note)(); } }, '💬') : null));
+    })));
+  // сводная таблица
+  wrap.append(h('div', { class: 'card' }, h('h3', {}, 'Сводка по всем зачётам'),
+    h('div', { class: 'matrix-wrap' }, h('table', { class: 'matrix' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Боец'), tests.map((x, i) => h('th', { title: x.title }, `№${tests.length - i}`)), h('th', {}, 'Итог'))),
+      h('tbody', {}, members().map(u => h('tr', {}, h('td', {}, u.name),
+        tests.map(x => { const st = (x.results[u.id] || {}).status; return h('td', {}, h('span', { class: 'cell-btn ' + (st || ''), style: 'display:inline-grid;place-items:center' }, st === 'pass' ? 'З' : st === 'fail' ? 'Н' : '·')); }),
+        h('td', {}, h('b', {}, `${tests.filter(x => (x.results[u.id] || {}).status === 'pass').length}/${tests.length}`)))))))));
+  return wrap;
+}
+
+// ---------- Админ-панель ----------
+async function viewAdmin() {
+  if (!isStaff()) return h('div', { class: 'error' }, 'Доступно только командиру и инструкторам');
+  const [{ trainings }, { competitions }, { tests }, { homework }] = await Promise.all([
+    api('GET', '/api/trainings'), api('GET', '/api/competitions'), api('GET', '/api/tests'), api('GET', '/api/homework')]);
+  const today = todayStr();
+  const nextComp = competitions.find(c => c.date >= today);
+  const quick = (label, fn, cls = 'btn') => h('button', { class: cls, onclick: fn }, label);
+  const created = h('div', {});
+  return h('div', {},
+    h('h2', {}, state.user.role === 'admin' ? 'Панель администратора' : 'Панель инструктора'),
+    h('div', { class: 'card' }, h('h3', {}, 'Быстрые действия'),
+      h('div', { class: 'row' },
+        quick('+ Занятие в расписание', () => trainingForm(), 'btn'),
+        quick('+ Зачёт', () => testForm(), 'btn'),
+        quick('+ Соревнование', () => competitionForm(null, 'competition'), 'btn orange'),
+        quick('+ Мероприятие', () => competitionForm(null, 'event'), 'btn orange'),
+        quick('+ Задание на дом', () => editModal('Новое задание', [
+          { name: 'title', label: 'Тема', required: true }, { name: 'text', label: 'Что сделать', type: 'textarea' },
+          { name: 'due', label: 'Срок', type: 'date' }], async d => { await api('POST', '/api/homework', d); toast('Задание выдано'); }), 'btn ghost'),
+        quick('Отметить посещаемость', () => go('attendance'), 'btn ghost'),
+        quick('Заветы: зачёт / незачёт', () => go('zavety'), 'btn ghost'),
+        nextComp ? quick('Тактика: ' + nextComp.title, () => openCompetition(nextComp.id), 'btn ghost') : null)),
+    h('div', { class: 'grid' },
+      h('div', { class: 'card' }, h('div', { class: 'muted small' }, 'Бойцов в отряде'), h('div', { class: 'stat' }, members().length)),
+      h('div', { class: 'card' }, h('div', { class: 'muted small' }, 'Занятий впереди'), h('div', { class: 'stat' }, trainings.filter(t => t.date >= today).length)),
+      h('div', { class: 'card' }, h('div', { class: 'muted small' }, 'Зачётов / заданий'), h('div', { class: 'stat' }, `${tests.length} / ${homework.length}`))),
+    h('form', { class: 'card', onsubmit: safe(async e => {
+        e.preventDefault(); const f = e.target; const d = formData(f);
+        const r = await api('POST', '/api/users', { login: d.login, name: d.name, unit: d.unit, password: d.password, consentPaper: f.consentPaper.checked, minor: f.minor.checked });
+        f.reset(); created.innerHTML = '';
+        created.append(h('div', { class: 'note' }, 'Аккаунт создан. Передайте бойцу лично: логин ', h('b', {}, r.user.login), ', пароль ', h('b', {}, r.password)));
+        const { users } = await api('GET', '/api/users'); state.users = users; }) },
+      h('h3', {}, 'Создать аккаунт бойцу'),
+      h('p', { class: 'small muted' }, 'Если боец не может зарегистрироваться сам. Пароль можно не вводить — он будет сгенерирован.'),
+      h('div', { class: 'grid', style: 'gap:8px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))' },
+        field('Фамилия и имя', h('input', { type: 'text', name: 'name', required: true })),
+        field('Звено / класс', h('input', { type: 'text', name: 'unit' })),
+        field('Логин', h('input', { type: 'text', name: 'login', required: true, autocapitalize: 'none' })),
+        field('Пароль (необязательно)', h('input', { type: 'text', name: 'password', minlength: 6 }))),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'minor' }), h('span', {}, 'Несовершеннолетний')),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'consentPaper', required: true }),
+        h('span', {}, 'Письменное согласие на обработку ПДн получено (от родителя — для несовершеннолетних)')),
+      h('button', { class: 'btn', type: 'submit' }, 'Создать аккаунт'), created),
+    h('div', { class: 'card' }, h('h3', {}, 'Управление составом'),
+      h('p', { class: 'small muted' }, 'Назначение инструкторов, сброс паролей и удаление — во вкладке «Отряд».'),
+      quick('Открыть «Отряд»', () => go('squad'), 'btn ghost')));
+}
+
+const VIEWS = { home: viewHome, admin: viewAdmin, schedule: viewSchedule, attendance: viewAttendance, zavety: viewZavety, tests: viewTests,
+  calendar: viewCalendar, competitions: viewCompetitions, homework: viewHomework, photos: viewPhotos, squad: viewSquad, profile: viewProfile };
 
 // ---------- запуск ----------
 async function init() {
@@ -602,6 +837,7 @@ async function init() {
   } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark';
 
   const hash = location.hash.slice(1); if (VIEWS[hash]) state.tab = hash;
+  if (hash.startsWith('comp-')) { state.tab = 'competitions'; state.openComp = hash.slice(5); }
   try { state.config = await api('GET', '/api/config'); } catch {}
 
   if (state.token) {
