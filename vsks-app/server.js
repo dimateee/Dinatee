@@ -1,0 +1,427 @@
+// ШСО «Авангард» — сайт и Telegram Mini App
+// Сервер без внешних зависимостей: Node.js >= 18
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = Number(process.env.PORT) || 3000;
+const BOT_TOKEN = process.env.BOT_TOKEN || '';        // токен от @BotFather (необязательно)
+const WEBAPP_URL = process.env.WEBAPP_URL || '';      // https-адрес сайта для кнопки бота
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const DB_FILE = path.join(DATA_DIR, 'db.json');
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const SESSION_DAYS = 30;
+const CONSENT_VERSION = '1.0';
+const INVITE_CODE = process.env.INVITE_CODE || '';   // код приглашения для регистрации (необязательно)
+const ORG_NAME = process.env.ORG_NAME || 'Школьный спасательный отряд «Авангард»';
+
+// ---------- хранилище ----------
+function emptyDb() {
+  return {
+    users: [], sessions: {},
+    trainings: [],      // {id,date,title,place,attendance:{userId:'present'|'absent'|'excused'}}
+    zavety: [],         // {id,text,results:{userId:'pass'|'fail'}}
+    competitions: [],   // {id,title,date,place,description,teamSize,signups:{userId:'yes'|'maybe'|'no'},team:[userId]}
+    messages: [],       // {id,compId,userId,text,at}
+    homework: [],       // {id,title,text,due,createdAt,done:[userId]}
+    photos: [],         // {id,title,url,date}
+  };
+}
+
+let db;
+function loadDb() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (fs.existsSync(DB_FILE)) {
+    db = Object.assign(emptyDb(), JSON.parse(fs.readFileSync(DB_FILE, 'utf8')));
+  } else {
+    db = emptyDb();
+    const seed = path.join(__dirname, 'seed.json');
+    if (fs.existsSync(seed)) Object.assign(db, JSON.parse(fs.readFileSync(seed, 'utf8')));
+    saveDb();
+  }
+}
+let saveTimer = null;
+function saveDb() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const tmp = DB_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
+    fs.renameSync(tmp, DB_FILE);
+  }, 50);
+}
+const id = () => crypto.randomBytes(8).toString('hex');
+
+// ---------- пароли и сессии ----------
+function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hash };
+}
+function checkPassword(user, password) {
+  const { hash } = hashPassword(password, user.salt);
+  return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(user.hash, 'hex'));
+}
+function newSession(userId) {
+  const token = crypto.randomBytes(32).toString('hex');
+  db.sessions[token] = { userId, exp: Date.now() + SESSION_DAYS * 864e5 };
+  saveDb();
+  return token;
+}
+function currentUser(req) {
+  const auth = req.headers.authorization || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  const s = token && db.sessions[token];
+  if (!s) return null;
+  if (s.exp < Date.now()) { delete db.sessions[token]; saveDb(); return null; }
+  return db.users.find(u => u.id === s.userId) || null;
+}
+const publicUser = u => ({
+  id: u.id, login: u.login, name: u.name, role: u.role, unit: u.unit || '',
+  tgLinked: !!u.tgId, consentAt: u.consentAt, createdAt: u.createdAt,
+});
+
+// ---------- проверка данных Telegram WebApp ----------
+function verifyTelegramInitData(initData) {
+  if (!BOT_TOKEN || !initData) return null;
+  const params = new URLSearchParams(initData);
+  const hash = params.get('hash');
+  if (!hash) return null;
+  params.delete('hash');
+  const dataCheck = [...params.entries()].sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k}=${v}`).join('\n');
+  const secret = crypto.createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest();
+  const calc = crypto.createHmac('sha256', secret).update(dataCheck).digest('hex');
+  if (calc.length !== hash.length ||
+      !crypto.timingSafeEqual(Buffer.from(calc), Buffer.from(hash))) return null;
+  const authDate = Number(params.get('auth_date')) * 1000;
+  if (!authDate || Date.now() - authDate > 24 * 3600e3) return null;
+  try { return JSON.parse(params.get('user')); } catch { return null; }
+}
+
+// ---------- простая защита от перебора паролей ----------
+const attempts = new Map();
+function tooManyAttempts(key) {
+  const now = Date.now();
+  const list = (attempts.get(key) || []).filter(t => now - t < 15 * 60e3);
+  attempts.set(key, list);
+  return list.length >= 10;
+}
+function recordFail(key) { (attempts.get(key) || attempts.set(key, []).get(key)).push(Date.now()); }
+
+// ---------- утилиты ----------
+function send(res, status, data) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(data));
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', c => { size += c.length; if (size > 1e6) { reject(new Error('too big')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch { reject(new Error('bad json')); } });
+    req.on('error', reject);
+  });
+}
+const str = (v, max = 500) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
+const isUrl = v => /^https:\/\/[^\s]+$/i.test(v || '');
+class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const fail = (status, msg) => { throw new HttpError(status, msg); };
+const find = (list, itemId) => list.find(x => x.id === itemId) || fail(404, 'Не найдено');
+const isStaff = u => u.role === 'admin' || u.role === 'instructor';
+
+// ---------- API ----------
+const routes = [];
+const route = (method, pattern, opts, handler) => {
+  const keys = [];
+  const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
+  routes.push({ method, re, keys, opts, handler });
+};
+
+// Авторизация
+route('POST', '/api/register', { public: true }, async (req, body) => {
+  const login = str(body.login, 40).toLowerCase();
+  const name = str(body.name, 100);
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (!/^[a-z0-9_.-]{3,40}$/.test(login)) fail(400, 'Логин: 3–40 символов, латиница, цифры, _ . -');
+  if (password.length < 6) fail(400, 'Пароль должен быть не короче 6 символов');
+  if (name.length < 2) fail(400, 'Укажите фамилию и имя');
+  if (body.consent !== true) fail(400, 'Без согласия на обработку персональных данных регистрация невозможна');
+  if (body.minor === true && body.parentConsent !== true) fail(400, 'Для несовершеннолетних нужно согласие родителя (законного представителя)');
+  if (INVITE_CODE && db.users.length > 0 && body.invite !== INVITE_CODE) fail(403, 'Неверный код приглашения — спросите его у командира');
+  if (db.users.some(u => u.login === login)) fail(409, 'Такой логин уже занят');
+  const { salt, hash } = hashPassword(password);
+  const user = {
+    id: id(), login, name, salt, hash, unit: str(body.unit, 60),
+    role: db.users.length === 0 ? 'admin' : 'member', // первый зарегистрированный — командир
+    minor: body.minor === true, parentName: str(body.parentName, 100),
+    consentAt: new Date().toISOString(), consentVersion: CONSENT_VERSION,
+    createdAt: new Date().toISOString(), tgId: null,
+  };
+  db.users.push(user);
+  return { token: newSession(user.id), user: publicUser(user) };
+});
+
+route('POST', '/api/login', { public: true }, async (req, body) => {
+  const login = str(body.login, 40).toLowerCase();
+  const key = login + '|' + (req.socket.remoteAddress || '');
+  if (tooManyAttempts(key)) fail(429, 'Слишком много попыток. Подождите 15 минут');
+  const user = db.users.find(u => u.login === login);
+  if (!user || !checkPassword(user, String(body.password || ''))) { recordFail(key); fail(401, 'Неверный логин или пароль'); }
+  // если вход из Telegram — привязываем аккаунт к Telegram
+  const tg = verifyTelegramInitData(body.initData);
+  if (tg && tg.id) {
+    db.users.forEach(u => { if (u.tgId === tg.id && u.id !== user.id) u.tgId = null; });
+    user.tgId = tg.id;
+  }
+  return { token: newSession(user.id), user: publicUser(user) };
+});
+
+route('POST', '/api/tg-auth', { public: true }, async (req, body) => {
+  const tg = verifyTelegramInitData(body.initData);
+  if (!tg) fail(401, 'Telegram-данные не прошли проверку');
+  const user = db.users.find(u => u.tgId === tg.id);
+  if (!user) return { linked: false, tgName: [tg.first_name, tg.last_name].filter(Boolean).join(' ') };
+  return { linked: true, token: newSession(user.id), user: publicUser(user) };
+});
+
+route('POST', '/api/logout', {}, async req => {
+  const token = (req.headers.authorization || '').slice(7);
+  delete db.sessions[token];
+  return { ok: true };
+});
+
+route('GET', '/api/me', {}, async (req, body, user) => ({ user: publicUser(user) }));
+
+route('POST', '/api/me/password', {}, async (req, body, user) => {
+  if (!checkPassword(user, String(body.oldPassword || ''))) fail(400, 'Старый пароль неверный');
+  if (String(body.newPassword || '').length < 6) fail(400, 'Новый пароль слишком короткий');
+  Object.assign(user, hashPassword(String(body.newPassword)));
+  return { ok: true };
+});
+
+route('POST', '/api/me/unlink-tg', {}, async (req, body, user) => { user.tgId = null; return { ok: true }; });
+
+// Отзыв согласия = удаление аккаунта и персональных данных
+route('DELETE', '/api/me', {}, async (req, body, user) => {
+  if (user.role === 'admin' && db.users.filter(u => u.role === 'admin').length === 1 && db.users.length > 1)
+    fail(400, 'Вы единственный командир. Сначала назначьте другого командира');
+  removeUser(user.id);
+  return { ok: true };
+});
+
+function removeUser(uid) {
+  db.users = db.users.filter(u => u.id !== uid);
+  for (const t of Object.keys(db.sessions)) if (db.sessions[t].userId === uid) delete db.sessions[t];
+  db.trainings.forEach(t => delete t.attendance[uid]);
+  db.zavety.forEach(z => delete z.results[uid]);
+  db.competitions.forEach(c => { delete c.signups[uid]; c.team = c.team.filter(x => x !== uid); });
+  db.messages = db.messages.filter(m => m.userId !== uid);
+  db.homework.forEach(h => { h.done = h.done.filter(x => x !== uid); });
+}
+
+// Состав отряда
+route('GET', '/api/users', {}, async () => ({ users: db.users.map(publicUser) }));
+route('PATCH', '/api/users/:id', { staff: true }, async (req, body, user, p) => {
+  const target = find(db.users, p.id);
+  if (body.role !== undefined) {
+    if (user.role !== 'admin') fail(403, 'Роли меняет только командир');
+    if (!['admin', 'instructor', 'member'].includes(body.role)) fail(400, 'Неизвестная роль');
+    if (target.role === 'admin' && body.role !== 'admin' && db.users.filter(u => u.role === 'admin').length === 1)
+      fail(400, 'Должен остаться хотя бы один командир');
+    target.role = body.role;
+  }
+  if (body.unit !== undefined) target.unit = str(body.unit, 60);
+  if (body.name !== undefined && str(body.name, 100).length >= 2) target.name = str(body.name, 100);
+  return { user: publicUser(target) };
+});
+route('POST', '/api/users/:id/reset-password', { admin: true }, async (req, body, user, p) => {
+  const target = find(db.users, p.id);
+  const password = crypto.randomBytes(5).toString('hex');
+  Object.assign(target, hashPassword(password));
+  for (const t of Object.keys(db.sessions)) if (db.sessions[t].userId === target.id) delete db.sessions[t];
+  return { password };
+});
+route('DELETE', '/api/users/:id', { admin: true }, async (req, body, user, p) => {
+  const target = find(db.users, p.id);
+  if (target.id === user.id) fail(400, 'Себя удалить можно в профиле');
+  removeUser(target.id);
+  return { ok: true };
+});
+
+// Посещаемость
+route('GET', '/api/trainings', {}, async () => ({ trainings: [...db.trainings].sort((a, b) => b.date.localeCompare(a.date)) }));
+route('POST', '/api/trainings', { staff: true }, async (req, body) => {
+  if (!isDate(body.date)) fail(400, 'Укажите дату');
+  const t = { id: id(), date: body.date, title: str(body.title, 120) || 'Занятие', place: str(body.place, 120), attendance: {} };
+  db.trainings.push(t);
+  return { training: t };
+});
+route('PUT', '/api/trainings/:id/attendance', { staff: true }, async (req, body, user, p) => {
+  const t = find(db.trainings, p.id);
+  const uid = str(body.userId, 40); const status = body.status;
+  if (!db.users.some(u => u.id === uid)) fail(400, 'Нет такого бойца');
+  if (status === null) delete t.attendance[uid];
+  else if (['present', 'absent', 'excused'].includes(status)) t.attendance[uid] = status;
+  else fail(400, 'Неверный статус');
+  return { training: t };
+});
+route('DELETE', '/api/trainings/:id', { staff: true }, async (req, body, user, p) => {
+  find(db.trainings, p.id); db.trainings = db.trainings.filter(t => t.id !== p.id); return { ok: true };
+});
+
+// Заветы: зачёт / незачёт
+route('GET', '/api/zavety', {}, async () => ({ zavety: db.zavety }));
+route('POST', '/api/zavety', { staff: true }, async (req, body) => {
+  const text = str(body.text, 600); if (!text) fail(400, 'Введите текст завета');
+  const z = { id: id(), text, results: {} }; db.zavety.push(z); return { zavet: z };
+});
+route('PATCH', '/api/zavety/:id', { staff: true }, async (req, body, user, p) => {
+  const z = find(db.zavety, p.id); const text = str(body.text, 600); if (text) z.text = text; return { zavet: z };
+});
+route('PUT', '/api/zavety/:id/result', { staff: true }, async (req, body, user, p) => {
+  const z = find(db.zavety, p.id); const uid = str(body.userId, 40);
+  if (!db.users.some(u => u.id === uid)) fail(400, 'Нет такого бойца');
+  if (body.status === null) delete z.results[uid];
+  else if (['pass', 'fail'].includes(body.status)) z.results[uid] = body.status;
+  else fail(400, 'Неверный статус');
+  return { zavet: z };
+});
+route('DELETE', '/api/zavety/:id', { staff: true }, async (req, body, user, p) => {
+  find(db.zavety, p.id); db.zavety = db.zavety.filter(z => z.id !== p.id); return { ok: true };
+});
+
+// Соревнования, сбор состава, стратегия
+route('GET', '/api/competitions', {}, async () => ({ competitions: [...db.competitions].sort((a, b) => a.date.localeCompare(b.date)) }));
+route('POST', '/api/competitions', { staff: true }, async (req, body) => {
+  if (!isDate(body.date)) fail(400, 'Укажите дату');
+  const title = str(body.title, 150); if (!title) fail(400, 'Укажите название');
+  const c = { id: id(), title, date: body.date, place: str(body.place, 150), description: str(body.description, 2000),
+    teamSize: Math.max(0, Math.min(50, Number(body.teamSize) || 0)), signups: {}, team: [] };
+  db.competitions.push(c); return { competition: c };
+});
+route('PATCH', '/api/competitions/:id', { staff: true }, async (req, body, user, p) => {
+  const c = find(db.competitions, p.id);
+  if (body.title !== undefined && str(body.title, 150)) c.title = str(body.title, 150);
+  if (body.date !== undefined && isDate(body.date)) c.date = body.date;
+  if (body.place !== undefined) c.place = str(body.place, 150);
+  if (body.description !== undefined) c.description = str(body.description, 2000);
+  if (body.teamSize !== undefined) c.teamSize = Math.max(0, Math.min(50, Number(body.teamSize) || 0));
+  if (Array.isArray(body.team)) c.team = body.team.filter(uid => db.users.some(u => u.id === uid));
+  return { competition: c };
+});
+route('PUT', '/api/competitions/:id/signup', {}, async (req, body, user, p) => {
+  const c = find(db.competitions, p.id);
+  if (body.status === null) delete c.signups[user.id];
+  else if (['yes', 'maybe', 'no'].includes(body.status)) c.signups[user.id] = body.status;
+  else fail(400, 'Неверный ответ');
+  return { competition: c };
+});
+route('DELETE', '/api/competitions/:id', { staff: true }, async (req, body, user, p) => {
+  find(db.competitions, p.id);
+  db.competitions = db.competitions.filter(c => c.id !== p.id);
+  db.messages = db.messages.filter(m => m.compId !== p.id);
+  return { ok: true };
+});
+route('GET', '/api/competitions/:id/messages', {}, async (req, body, user, p) => {
+  find(db.competitions, p.id);
+  return { messages: db.messages.filter(m => m.compId === p.id) };
+});
+route('POST', '/api/competitions/:id/messages', {}, async (req, body, user, p) => {
+  find(db.competitions, p.id);
+  const text = str(body.text, 2000); if (!text) fail(400, 'Пустое сообщение');
+  const m = { id: id(), compId: p.id, userId: user.id, text, at: new Date().toISOString() };
+  db.messages.push(m); return { message: m };
+});
+route('DELETE', '/api/messages/:id', {}, async (req, body, user, p) => {
+  const m = find(db.messages, p.id);
+  if (m.userId !== user.id && !isStaff(user)) fail(403, 'Нельзя удалить чужое сообщение');
+  db.messages = db.messages.filter(x => x.id !== m.id); return { ok: true };
+});
+
+// Домашние задания
+route('GET', '/api/homework', {}, async () => ({ homework: [...db.homework].sort((a, b) => (b.due || '').localeCompare(a.due || '')) }));
+route('POST', '/api/homework', { staff: true }, async (req, body) => {
+  const title = str(body.title, 150); if (!title) fail(400, 'Укажите тему');
+  const h = { id: id(), title, text: str(body.text, 4000), due: isDate(body.due) ? body.due : '', createdAt: new Date().toISOString(), done: [] };
+  db.homework.push(h); return { homework: h };
+});
+route('PUT', '/api/homework/:id/done', {}, async (req, body, user, p) => {
+  const h = find(db.homework, p.id);
+  h.done = h.done.filter(x => x !== user.id);
+  if (body.done === true) h.done.push(user.id);
+  return { homework: h };
+});
+route('DELETE', '/api/homework/:id', { staff: true }, async (req, body, user, p) => {
+  find(db.homework, p.id); db.homework = db.homework.filter(h => h.id !== p.id); return { ok: true };
+});
+
+// Фотоальбомы (ссылки на Яндекс Диск)
+route('GET', '/api/photos', {}, async () => ({ photos: [...db.photos].sort((a, b) => (b.date || '').localeCompare(a.date || '')) }));
+route('POST', '/api/photos', { staff: true }, async (req, body) => {
+  if (!isUrl(body.url)) fail(400, 'Нужна ссылка, начинающаяся с https://');
+  const ph = { id: id(), title: str(body.title, 150) || 'Фотоальбом', url: str(body.url, 500), date: isDate(body.date) ? body.date : '' };
+  db.photos.push(ph); return { photo: ph };
+});
+route('DELETE', '/api/photos/:id', { staff: true }, async (req, body, user, p) => {
+  find(db.photos, p.id); db.photos = db.photos.filter(x => x.id !== p.id); return { ok: true };
+});
+
+route('GET', '/api/config', { public: true }, async () => ({ consentVersion: CONSENT_VERSION, telegram: !!BOT_TOKEN, hasUsers: db.users.length > 0, inviteRequired: !!INVITE_CODE && db.users.length > 0, orgName: ORG_NAME }));
+
+// ---------- статика ----------
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
+function serveStatic(req, res, pathname) {
+  let file = path.normalize(path.join(PUBLIC_DIR, decodeURIComponent(pathname)));
+  if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end(); }
+  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(PUBLIC_DIR, 'index.html');
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
+    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+  fs.createReadStream(file).pipe(res);
+}
+
+const server = http.createServer(async (req, res) => {
+  const { pathname } = new URL(req.url, 'http://localhost');
+  if (!pathname.startsWith('/api/')) return serveStatic(req, res, pathname);
+  const r = routes.find(x => x.method === req.method && x.re.test(pathname));
+  if (!r) return send(res, 404, { error: 'Не найдено' });
+  try {
+    const m = pathname.match(r.re); const params = {};
+    r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]); });
+    const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await readBody(req) : {};
+    let user = null;
+    if (!r.opts.public) {
+      user = currentUser(req);
+      if (!user) fail(401, 'Нужно войти');
+      if (r.opts.staff && !isStaff(user)) fail(403, 'Доступно только командиру и инструкторам');
+      if (r.opts.admin && user.role !== 'admin') fail(403, 'Доступно только командиру');
+    }
+    const result = await r.handler(req, body, user, params);
+    if (req.method !== 'GET') saveDb();
+    send(res, 200, result);
+  } catch (e) {
+    send(res, e.status || 400, { error: e.status ? e.message : 'Ошибка запроса' });
+    if (!e.status) console.error(e);
+  }
+});
+
+// ---------- кнопка Mini App в боте ----------
+async function setupBotMenu() {
+  if (!BOT_TOKEN || !WEBAPP_URL) return;
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/setChatMenuButton`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ menu_button: { type: 'web_app', text: 'Отряд', web_app: { url: WEBAPP_URL } } }),
+    });
+    const j = await r.json();
+    console.log(j.ok ? 'Кнопка Mini App в боте настроена' : 'Telegram: ' + j.description);
+  } catch (e) { console.log('Не удалось настроить кнопку бота:', e.message); }
+}
+
+loadDb();
+server.listen(PORT, () => {
+  console.log(`ШСО «Авангард»: http://localhost:${PORT}`);
+  setupBotMenu();
+});

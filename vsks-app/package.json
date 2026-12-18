@@ -1,0 +1,9 @@
+{
+  "name": "vsks-avangard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ШСО «Авангард»: сайт и Telegram Mini App отряда",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}
