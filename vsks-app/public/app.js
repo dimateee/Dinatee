@@ -1,14 +1,13 @@
 'use strict';
 /* ШСО «Авангард» — клиент (сайт + Telegram Mini App) */
 
-const tg = window.Telegram && window.Telegram.WebApp;
-const inTelegram = !!(tg && tg.initData);
+let tg = null, inTelegram = false; // заполняется в init(), если сайт открыт внутри Telegram
 const store = { // localStorage может быть недоступен (встроенные окна, приватный режим)
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
   del(k) { try { localStorage.removeItem(k); } catch {} },
 };
-const state = { token: store.get('token') || '', user: null, users: [], config: {}, tab: 'home', calMonth: null, openComp: null };
+const state = { token: store.get('token') || '', user: null, users: [], usersAt: 0, config: {}, tab: 'home', calMonth: null, openComp: null };
 let chatTimer = null;
 
 // ---------- утилиты ----------
@@ -35,7 +34,6 @@ async function api(method, url, body) {
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && state.user) { logoutLocal(); throw new Error('Сессия истекла, войдите снова'); }
   if (!res.ok) throw new Error(data.error || 'Ошибка сервера');
-  if (body && method !== 'GET' && (['pass', 'present', 'yes'].includes(body.status) || body.done === true)) confetti();
   return data;
 }
 function toast(text) {
@@ -51,7 +49,7 @@ const isStaff = () => state.user && ['admin', 'instructor'].includes(state.user.
 const userName = uid => (state.users.find(u => u.id === uid) || { name: 'Бывший участник' }).name;
 const ROLE = { admin: 'Командир', instructor: 'Инструктор', member: 'Боец' };
 const sortedUsers = () => [...state.users].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-const members = () => sortedUsers().filter(u => !u.service); // служебный админ — не боец
+const members = () => sortedUsers().filter(u => !u.service && u.role !== 'instructor'); // в списках отметок — только бойцы и командир
 function field(label, input) { return h('label', { class: 'field' }, h('span', {}, label), input); }
 function formData(form) { return Object.fromEntries(new FormData(form).entries()); }
 function modal(content) {
@@ -61,10 +59,10 @@ function modal(content) {
 function confirmAction(text) {
   return new Promise(resolve => {
     const done = v => { m.remove(); resolve(v); };
-    const m = modal(h('div', { class: 'ask' }, art('lifebuoy', 'ask-art float'), h('p', { class: 'ask-text' }, text),
+    const m = modal(h('div', { class: 'ask' }, icon('alert', 'ask-ico'), h('p', { class: 'ask-text' }, text),
       h('div', { class: 'row', style: 'justify-content:flex-end' },
         h('button', { class: 'btn ghost', onclick: () => done(false) }, 'Отмена'),
-        h('button', { class: 'btn danger-solid', onclick: () => done(true) }, 'Да'))));
+        h('button', { class: 'btn danger-solid', onclick: () => done(true) }, 'Подтвердить'))));
     m.addEventListener('click', e => { if (e.target === m) resolve(false); });
   });
 }
@@ -136,7 +134,7 @@ function renderAuth(mode = 'login', error = '', tgName = '') {
     } },
     field('Логин', h('input', { type: 'text', name: 'login', autocomplete: 'username', required: true, autocapitalize: 'none' })),
     field('Пароль', h('input', { type: 'password', name: 'password', autocomplete: 'current-password', required: true })),
-    h('button', { class: 'btn', type: 'submit', style: 'width:100%' }, 'Войти'));
+    h('button', { class: 'btn wide', type: 'submit' }, 'Войти'));
 
   const parentBlock = h('div', { style: 'display:none' },
     field('ФИО родителя (законного представителя)', h('input', { type: 'text', name: 'parentName' })),
@@ -154,36 +152,47 @@ function renderAuth(mode = 'login', error = '', tgName = '') {
         onLoggedIn(r);
       } catch (err) { setErr(err.message); }
     } },
-    !state.config.hasUsers ? h('div', { class: 'note' }, 'Вы первый пользователь — вы станете командиром отряда и сможете назначать инструкторов.') : null,
-    field('Фамилия и имя', h('input', { type: 'text', name: 'name', required: true, value: tgName || null })),
-    field('Звено / класс (необязательно)', h('input', { type: 'text', name: 'unit' })),
-    field('Логин (латиницей)', h('input', { type: 'text', name: 'login', required: true, autocomplete: 'username', autocapitalize: 'none', pattern: '[A-Za-z0-9_.\\-]{3,40}' })),
-    field('Пароль (не короче 6 символов)', h('input', { type: 'password', name: 'password', required: true, minlength: 6, autocomplete: 'new-password' })),
-    field('Повторите пароль', h('input', { type: 'password', name: 'password2', required: true, minlength: 6, autocomplete: 'new-password' })),
-    state.config.inviteRequired ? field('Код приглашения (у командира)', h('input', { type: 'text', name: 'invite', required: true })) : null,
+    !state.config.hasUsers ? h('div', { class: 'note' }, 'Вы первый пользователь — вы станете командиром отряда.') : null,
+    field('Фамилия и имя', h('input', { type: 'text', name: 'name', required: true, value: tgName || null, placeholder: 'Иванов Иван' })),
+    field('Звено / класс (необязательно)', h('input', { type: 'text', name: 'unit', placeholder: '9А' })),
+    field('Логин — латиницей, без пробелов', h('input', { type: 'text', name: 'login', required: true, autocomplete: 'username', autocapitalize: 'none', pattern: '[A-Za-z0-9_.\\-]{3,40}', placeholder: 'ivanov' })),
+    h('div', { class: 'two' },
+      field('Пароль (от 6 символов)', h('input', { type: 'password', name: 'password', required: true, minlength: 6, autocomplete: 'new-password' })),
+      field('Повторите пароль', h('input', { type: 'password', name: 'password2', required: true, minlength: 6, autocomplete: 'new-password' }))),
+    state.config.inviteRequired ? field('Код приглашения (выдаёт командир)', h('input', { type: 'text', name: 'invite', required: true })) : null,
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'minor', onchange: e => { parentBlock.style.display = e.target.checked ? '' : 'none'; } }),
       h('span', {}, 'Мне меньше 18 лет')),
     parentBlock,
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'consent', required: true }),
-      h('span', {}, 'Я даю ', h('a', { href: '#', onclick: e => { e.preventDefault(); showConsent(); } }, 'согласие на обработку персональных данных'), ' на условиях, изложенных в тексте согласия')),
-    h('button', { class: 'btn orange', type: 'submit', style: 'width:100%' }, 'Зарегистрироваться'));
+      h('span', {}, 'Я даю ', h('a', { href: '#', onclick: e => { e.preventDefault(); showConsent(); } }, 'согласие на обработку персональных данных'))),
+    h('button', { class: 'btn accent wide', type: 'submit' }, 'Зарегистрироваться'));
 
-  app.append(h('div', { class: 'auth-bg', 'aria-hidden': 'true' }, art('waves')), h('div', { class: 'auth' },
-    h('div', { class: 'auth-head' },
-      art('lifebuoy', 'deco deco-1 float'), art('firstaid', 'deco deco-2 float'), art('knot', 'deco deco-3 float'),
-      h('img', { src: '/logo.jpg', alt: 'Эмблема ВСКС', class: 'logo-pop' }),
-      h('h1', { class: 'gradient-text', style: 'margin-top:10px' }, 'ШСО «Авангард»'), h('div', { class: 'muted' }, 'Школьный спасательный отряд · всегда готов помочь')),
-    h('div', { class: 'card' },
-      inTelegram ? h('div', { class: 'note' }, 'Войдите один раз — аккаунт привяжется к Telegram, и дальше вход будет автоматическим.') : null,
-      h('div', { class: 'tabs' },
-        h('button', { class: mode === 'login' ? 'active' : '', onclick: () => renderAuth('login', '', tgName) }, 'Вход'),
-        h('button', { class: mode === 'register' ? 'active' : '', onclick: () => renderAuth('register', '', tgName) }, 'Регистрация')),
-      errBox, mode === 'login' ? loginForm : regForm,
-      mode === 'login' ? h('p', { class: 'muted small', style: 'text-align:center;margin-bottom:0' }, 'Забыли пароль? Командир может выдать новый.') : null)));
+  const feature = (ic, title, text) => h('li', {}, icon(ic), h('div', {}, h('b', {}, title), h('span', {}, text)));
+  app.append(h('div', { class: 'auth' },
+    h('aside', { class: 'auth-side' },
+      h('div', { class: 'auth-brand' }, h('img', { src: '/logo.jpg', alt: 'Эмблема ВСКС' }),
+        h('div', {}, h('b', {}, 'ШСО «Авангард»'), h('span', {}, 'Школьный спасательный отряд'))),
+      h('h1', {}, 'Кабинет отряда'),
+      h('ul', { class: 'auth-features' },
+        feature('clock', 'Расписание и посещаемость', 'Когда и где занятия, отметки присутствия'),
+        feature('award', 'Заветы и зачёты', 'Что сдано, что нужно пересдать'),
+        feature('flag', 'Соревнования', 'Сбор состава, тактика по этапам, обсуждение')),
+      art('helicopter', 'auth-art')),
+    h('section', { class: 'auth-main' },
+      h('div', { class: 'card auth-card' },
+        inTelegram ? h('div', { class: 'note' }, 'Войдите один раз — аккаунт привяжется к Telegram, дальше вход будет автоматическим.') : null,
+        h('div', { class: 'tabs' },
+          h('button', { class: mode === 'login' ? 'active' : '', onclick: () => renderAuth('login', '', tgName) }, 'Вход'),
+          h('button', { class: mode === 'register' ? 'active' : '', onclick: () => renderAuth('register', '', tgName) }, 'Регистрация')),
+        errBox, mode === 'login' ? loginForm : regForm,
+        h('div', { class: 'auth-foot' },
+          mode === 'login' ? h('span', { class: 'muted small' }, 'Забыли пароль? Командир выдаст новый.') : h('span'),
+          h('button', { class: 'linklike', onclick: () => modal(h('div', {}, h('h3', {}, 'Инструкция'), helpContent(true))) },
+            icon('help'), 'Как зарегистрироваться')))))); 
 }
 
 function onLoggedIn(r) {
-  state.token = r.token; store.set('token', r.token); state.user = r.user;
+  state.token = r.token; store.set('token', r.token); state.user = r.user; state.usersAt = 0;
   if (inTelegram && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
   if (['admin', 'instructor'].includes(r.user.role) && state.tab === 'home') state.tab = 'admin';
   renderShell();
@@ -191,89 +200,144 @@ function onLoggedIn(r) {
 function logoutLocal() { state.token = ''; state.user = null; store.del('token'); renderAuth(); }
 
 // ---------- каркас ----------
+// [ключ, название, иконка, группа, только для командира/инструкторов]
 const TABS = [
-  ['home', '🏠 Главная'], ['admin', '⚙️ Админ', 'staff'], ['schedule', '🕒 Расписание'], ['attendance', '✅ Посещаемость'], ['zavety', '📜 Заветы'],
-  ['tests', '🏅 Зачёты'], ['calendar', '📅 Календарь'], ['competitions', '🚁 Мероприятия'], ['homework', '📚 Задание на дом'],
-  ['photos', '📷 Фото'], ['squad', '👥 Отряд'], ['profile', '👤 Профиль'],
+  ['home', 'Главная', 'home', ''],
+  ['admin', 'Управление', 'admin', '', true],
+  ['schedule', 'Расписание', 'clock', 'Подготовка'],
+  ['attendance', 'Посещаемость', 'check', 'Подготовка'],
+  ['zavety', 'Заветы', 'shield', 'Подготовка'],
+  ['tests', 'Зачёты', 'award', 'Подготовка'],
+  ['homework', 'Задание на дом', 'book', 'Подготовка'],
+  ['calendar', 'Календарь', 'calendar', 'Соревнования'],
+  ['competitions', 'Мероприятия', 'flag', 'Соревнования'],
+  ['squad', 'Состав', 'users', 'Отряд'],
+  ['photos', 'Фото', 'camera', 'Отряд'],
+  ['help', 'Инструкция', 'help', 'Прочее'],
+  ['profile', 'Профиль', 'user', 'Прочее'],
 ];
-const visibleTabs = () => TABS.filter(t => t[2] !== 'staff' || isStaff());
+const PAGE_DESC = {
+  admin: 'Быстрые действия, создание аккаунтов бойцам, общая сводка.',
+  schedule: 'Ближайшие занятия и мероприятия: дата, время, место, что взять с собой.',
+  attendance: () => isStaff() ? 'Выберите занятие и отметьте каждого бойца: был, не был, уважительная причина.' : 'Ваши отметки по каждому занятию.',
+  zavety: () => isStaff() ? 'Тексты заветов и отметка «зачёт / незачёт» по каждому бойцу.' : 'Заветы отряда и ваш результат по каждому.',
+  tests: () => isStaff() ? 'Нормативы и практические зачёты: выберите зачёт и отметьте результат.' : 'Ваши результаты по нормативам и комментарии инструктора.',
+  homework: () => isStaff() ? 'Выдавайте задания и смотрите, кто выполнил.' : 'Задания от инструкторов. Отметьте выполненные галочкой.',
+  calendar: 'Соревнования и занятия на месяц. Нажмите на событие, чтобы открыть.',
+  competitions: 'Сбор состава, утверждённая команда, тактика по этапам и обсуждение.',
+  squad: 'Участники отряда, их роли и звенья.',
+  photos: 'Папки с фотографиями занятий на Яндекс Диске.',
+  help: 'Как зарегистрироваться, где что находится и что делать в каждом разделе.',
+  profile: 'Ваши данные, смена пароля, Telegram и согласие на обработку данных.',
+};
+const visibleTabs = () => TABS.filter(t => !t[4] || isStaff());
 async function renderShell() {
   const app = document.getElementById('app'); app.innerHTML = '';
   if (!visibleTabs().some(t => t[0] === state.tab)) state.tab = 'home';
-  const nav = h('nav', { class: 'nav' }, visibleTabs().map(([key, label]) =>
-    h('button', { class: state.tab === key ? 'active' : '', 'data-tab': key, onclick: () => go(key) }, label)));
-  app.append(
-    h('header', { class: 'top' },
-      h('div', { class: 'top-row' }, h('img', { src: '/logo.jpg', alt: '' }),
-        h('div', { class: 'brand' }, h('b', {}, 'ШСО «Авангард»'), h('span', {}, 'Школьный спасательный отряд')),
-        h('button', { class: 'me-btn', onclick: () => go('profile') }, state.user.role === 'admin' ? '⭐ ' : '', state.user.name)),
-      nav),
-    h('div', { class: 'stripe' }),
-    h('div', { class: 'bg-blobs', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
-    h('main', { id: 'main' }));
+  const items = []; let group = null;
+  for (const [key, label, ic, grp] of visibleTabs()) {
+    if (grp !== group) { group = grp; if (grp) items.push(h('div', { class: 'nav-group' }, grp)); }
+    items.push(h('button', { class: 'nav-item' + (state.tab === key ? ' active' : ''), 'data-tab': key, onclick: () => go(key) }, icon(ic), h('span', {}, label)));
+  }
+  app.append(h('div', { class: 'shell' },
+    h('aside', { class: 'side' },
+      h('div', { class: 'side-brand' }, h('img', { src: '/logo.jpg', alt: '' }),
+        h('div', {}, h('b', {}, 'ШСО «Авангард»'), h('span', {}, 'Школьный спасательный отряд'))),
+      h('nav', { class: 'nav' }, items),
+      h('div', { class: 'side-user' },
+        h('button', { class: 'side-me', onclick: () => go('profile') }, h('span', { class: 'avatar' }, initials(state.user.name)),
+          h('span', {}, h('b', {}, state.user.name), h('small', {}, ROLE[state.user.role]))),
+        h('button', { class: 'side-out', title: 'Выйти', onclick: safe(async () => { await api('POST', '/api/logout').catch(() => {}); logoutLocal(); }) }, icon('logout')))),
+    h('main', { id: 'main' })));
   await go(state.tab);
 }
+const initials = n => n.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).reverse().join('').toUpperCase();
 async function go(tab) {
   stopChat();
-  state.tab = tab; location.hash = tab;
-  document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-  const active = document.querySelector('.nav button.active'); if (active) active.scrollIntoView({ inline: 'center', block: 'nearest' });
+  if (!VIEWS[tab]) tab = 'home';
+  state.tab = tab; if (location.hash.slice(1) !== tab) history.replaceState(null, '', '#' + tab);
+  document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  const active = document.querySelector('.nav-item.active'); if (active && window.innerWidth < 900) active.scrollIntoView({ inline: 'center', block: 'nearest' });
   const main = document.getElementById('main'); if (!main) return;
-  main.innerHTML = ''; main.append(loader());
+  if (!main.firstChild) main.append(loader()); else main.classList.add('busy');
   try {
-    const [{ users }, { user }] = await Promise.all([api('GET', '/api/users'), api('GET', '/api/me')]);
-    state.users = users; state.user = user;
+    // список бойцов кешируется на минуту, чтобы не грузить его при каждом переходе
+    if (!state.usersAt || Date.now() - state.usersAt > 60e3 || ['squad', 'admin', 'profile'].includes(tab)) {
+      const [{ users }, { user }] = await Promise.all([api('GET', '/api/users'), api('GET', '/api/me')]);
+      state.users = users; state.user = user; state.usersAt = Date.now();
+    }
     const view = await VIEWS[tab]();
     if (state.tab !== tab) return;
-    main.innerHTML = ''; main.classList.remove('page-enter'); void main.offsetWidth; main.classList.add('page-enter'); main.append(view); countUp(main);
-  } catch (e) { main.innerHTML = ''; main.append(h('div', { class: 'error' }, e.message)); }
+    const [, label, ic, grp] = TABS.find(t => t[0] === tab);
+    const desc = typeof PAGE_DESC[tab] === 'function' ? PAGE_DESC[tab]() : PAGE_DESC[tab];
+    const head = tab === 'home' ? null : h('header', { class: 'page-head' }, h('span', { class: 'page-ico' }, icon(ic)),
+      h('div', {}, grp ? h('div', { class: 'crumb' }, grp) : null, h('h1', {}, label), desc ? h('p', {}, desc) : null));
+    main.innerHTML = ''; main.classList.remove('busy');
+    main.append(h('div', { class: 'view view-' + tab }, head, view)); countUp(main);
+    if (window.innerWidth < 900) window.scrollTo({ top: 0 });
+  } catch (e) { main.innerHTML = ''; main.classList.remove('busy'); main.append(h('div', { class: 'error' }, e.message)); }
   if (inTelegram) { tab === 'home' ? tg.BackButton.hide() : tg.BackButton.show(); }
 }
 const reload = () => go(state.tab);
 
 // ---------- Главная ----------
 async function viewHome() {
-  const [{ trainings }, { competitions }, { homework }, { zavety }] = await Promise.all([
-    api('GET', '/api/trainings'), api('GET', '/api/competitions'), api('GET', '/api/homework'), api('GET', '/api/zavety')]);
-  const me = state.user.id;
+  const [{ trainings }, { competitions }, { homework }, { zavety }, { tests }] = await Promise.all([
+    api('GET', '/api/trainings'), api('GET', '/api/competitions'), api('GET', '/api/homework'), api('GET', '/api/zavety'), api('GET', '/api/tests')]);
+  const me = state.user.id; const today = todayStr();
   const marked = trainings.filter(t => t.attendance[me]);
   const present = marked.filter(t => t.attendance[me] === 'present').length;
   const pct = marked.length ? Math.round(present / marked.length * 100) : null;
   const passed = zavety.filter(z => z.results[me] === 'pass').length;
-  const next = competitions.filter(c => c.date >= todayStr());
-  const openHw = homework.filter(hw => !hw.done.includes(me) && (!hw.due || hw.due >= todayStr()));
+  const testsPassed = tests.filter(t => (t.results[me] || {}).status === 'pass').length;
+  const next = competitions.filter(c => c.date >= today);
+  const openHw = homework.filter(hw => !hw.done.includes(me) && (!hw.due || hw.due >= today));
+  const nt = trainings.filter(t => t.date >= today).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')))[0];
+  const hr = new Date().getHours();
+  const hello = hr < 6 ? 'Доброй ночи' : hr < 12 ? 'Доброе утро' : hr < 18 ? 'Добрый день' : 'Добрый вечер';
+  const firstName = state.user.name.split(' ').slice(-1)[0];
+  const tile = (cls, ic, label, value, sub, tab, bar) => h('button', { class: 'tile ' + cls, onclick: () => go(tab) },
+    h('span', { class: 'tile-ico' }, icon(ic)), h('span', { class: 'tile-label' }, label), h('span', { class: 'stat' }, value),
+    bar !== undefined ? h('span', { class: 'bar' }, h('i', { style: `width:${bar}%` })) : null,
+    h('span', { class: 'tile-sub' }, sub));
   return h('div', {},
-    h('div', { class: 'hero' },
+    h('section', { class: 'hero' },
       h('div', { class: 'hero-text' },
         h('div', { class: 'hero-badge' }, ROLE[state.user.role], state.user.unit ? ' · ' + state.user.unit : ''),
-        h('h2', {}, `Привет, ${state.user.name.split(' ').slice(-1)[0]}! 👋`),
-        h('p', {}, next[0] ? `До «${next[0].title}» — ${daysLeft(next[0].date)}` : 'Тренируйся, сдавай зачёты и будь готов помочь!')),
-      art('helicopter', 'hero-art'), art('waves', 'hero-waves')),
-    h('div', { class: 'grid' },
-      h('div', { class: 'card stat-card c-green', onclick: () => go('attendance') }, art('lifebuoy', 'stat-art'),
-        h('div', { class: 'muted small' }, 'Моя посещаемость'), h('div', { class: 'stat' }, pct === null ? '—' : pct + '%'),
-        h('div', { class: 'muted small' }, `${present} из ${marked.length} занятий`)),
-      h('div', { class: 'card stat-card c-violet', onclick: () => go('zavety') }, art('medal', 'stat-art'),
-        h('div', { class: 'muted small' }, 'Заветы сданы'), h('div', { class: 'stat' }, `${passed}/${zavety.length}`),
-        h('div', { class: 'bar', style: 'margin-top:8px' }, h('i', { style: `width:${zavety.length ? passed / zavety.length * 100 : 0}%` }))),
-      h('div', { class: 'card stat-card c-orange', onclick: () => go('homework') }, art('knot', 'stat-art'),
-        h('div', { class: 'muted small' }, 'Невыполненные задания'), h('div', { class: 'stat' }, openHw.length),
-        h('div', { class: 'muted small' }, openHw[0] ? openHw[0].title : 'Всё сделано 👍'))),
-    (() => { const nt = trainings.filter(t => t.date >= todayStr()).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')))[0];
-      return nt ? h('div', { class: 'card next-card', onclick: () => go('schedule') }, art('calendar', 'next-art'), h('div', { class: 'muted small' }, 'Следующее занятие'),
-        h('b', {}, nt.title), h('div', { class: 'muted small' }, fmtDate(nt.date), nt.time ? ' · ' + nt.time : '', nt.place ? ' · ' + nt.place : '')) : null; })(),
-    h('div', { class: 'card' },
-      h('div', { class: 'spread' }, h('h3', {}, 'Ближайшие соревнования и мероприятия'), h('button', { class: 'btn ghost sm', onclick: () => go('calendar') }, 'Календарь')),
-      next.length ? next.slice(0, 4).map(c => h('div', { class: 'list-item' },
-        h('div', {}, h('b', {}, c.title), h('div', { class: 'muted small' }, fmtDate(c.date), c.place ? ' · ' + c.place : '')),
-        h('div', { class: 'row' }, signupPill(c.signups[me]), h('button', { class: 'btn sm', onclick: () => openCompetition(c.id) }, 'Открыть'))))
-        : empty('Пока ничего не запланировано')));
+        h('h1', {}, `${hello}, ${firstName}`),
+        next[0] ? h('p', {}, 'Ближайшее: ', h('b', {}, next[0].title), ` — ${daysLeft(next[0].date)}`) : h('p', {}, 'Запланированных соревнований пока нет.'),
+        h('div', { class: 'row', style: 'margin-top:14px' },
+          next[0] ? h('button', { class: 'btn accent', onclick: () => openCompetition(next[0].id) }, 'Открыть') : null,
+          h('button', { class: 'btn onDark', onclick: () => go('schedule') }, 'Расписание'))),
+      art('helicopter', 'hero-art')),
+    h('div', { class: 'tiles' },
+      tile('t-blue', 'check', 'Посещаемость', pct === null ? '—' : pct + '%', `${present} из ${marked.length} занятий`, 'attendance', pct === null ? undefined : pct),
+      tile('t-green', 'shield', 'Заветы', `${passed}/${zavety.length}`, 'сдано', 'zavety', zavety.length ? passed / zavety.length * 100 : 0),
+      tile('t-violet', 'award', 'Зачёты', `${testsPassed}/${tests.length}`, 'сдано', 'tests', tests.length ? testsPassed / tests.length * 100 : 0),
+      tile('t-orange', 'book', 'Задания', openHw.length, openHw[0] ? 'не выполнено: ' + openHw[0].title : 'всё выполнено', 'homework')),
+    h('div', { class: 'grid2' },
+      h('div', { class: 'card' },
+        h('div', { class: 'spread' }, h('h3', {}, 'Следующее занятие'), h('button', { class: 'btn ghost sm', onclick: () => go('schedule') }, 'Всё расписание')),
+        nt ? h('div', { class: 'event' }, dateBadge(nt.date), h('div', {}, h('b', {}, nt.title),
+          h('div', { class: 'muted small' }, [nt.time, nt.place].filter(Boolean).join(' · ')),
+          nt.description ? h('div', { class: 'small', style: 'margin-top:4px' }, nt.description) : null))
+          : empty('Занятий в расписании нет', 'clock')),
+      h('div', { class: 'card' },
+        h('div', { class: 'spread' }, h('h3', {}, 'Соревнования и мероприятия'), h('button', { class: 'btn ghost sm', onclick: () => go('calendar') }, 'Календарь')),
+        next.length ? next.slice(0, 4).map(c => h('div', { class: 'event clickable', onclick: () => openCompetition(c.id) }, dateBadge(c.date),
+          h('div', { style: 'flex:1' }, h('b', {}, c.title), h('div', { class: 'muted small' }, KIND[c.kind] || '', c.place ? ' · ' + c.place : '')),
+          signupPill(c.signups[me])))
+          : empty('Пока ничего не запланировано', 'flag'))));
+}
+function dateBadge(d) {
+  const [, m, dd] = d.split('-');
+  return h('span', { class: 'date-badge' }, h('b', {}, +dd), h('small', {}, MONTHS[+m - 1].slice(0, 3)));
 }
 function daysLeft(d) {
   const n = Math.round((new Date(d + 'T00:00:00') - new Date(todayStr() + 'T00:00:00')) / 864e5);
-  if (n === 0) return 'сегодня! 🔥'; if (n === 1) return 'завтра!';
+  if (n === 0) return 'сегодня'; if (n === 1) return 'завтра';
   const w = n % 10 === 1 && n % 100 !== 11 ? 'день' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'дня' : 'дней';
-  return `${n} ${w}`;
+  return `через ${n} ${w}`;
 }
 function signupPill(s) {
   if (s === 'yes') return h('span', { class: 'pill green' }, 'Еду');
@@ -840,9 +904,9 @@ async function viewAdmin() {
         quick('Заветы: зачёт / незачёт', () => go('zavety'), 'btn ghost'),
         nextComp ? quick('Тактика: ' + nextComp.title, () => openCompetition(nextComp.id), 'btn ghost') : null)),
     h('div', { class: 'grid' },
-      h('div', { class: 'card stat-card c-blue' }, art('lifebuoy', 'stat-art'), h('div', { class: 'muted small' }, 'Бойцов в отряде'), h('div', { class: 'stat' }, members().length)),
-      h('div', { class: 'card stat-card c-green' }, art('calendar', 'stat-art'), h('div', { class: 'muted small' }, 'Занятий впереди'), h('div', { class: 'stat' }, trainings.filter(t => t.date >= today).length)),
-      h('div', { class: 'card stat-card c-violet' }, art('medal', 'stat-art'), h('div', { class: 'muted small' }, 'Зачётов / заданий'), h('div', { class: 'stat' }, `${tests.length} / ${homework.length}`))),
+      h('div', { class: 'tile t-blue static' }, h('span', { class: 'tile-ico' }, icon('users')), h('span', { class: 'tile-label' }, 'Бойцов в отряде'), h('span', { class: 'stat' }, members().length)),
+      h('div', { class: 'tile t-green static' }, h('span', { class: 'tile-ico' }, icon('clock')), h('span', { class: 'tile-label' }, 'Занятий впереди'), h('span', { class: 'stat' }, trainings.filter(t => t.date >= today).length)),
+      h('div', { class: 'tile t-violet static' }, h('span', { class: 'tile-ico' }, icon('award')), h('span', { class: 'tile-label' }, 'Зачётов / заданий'), h('span', { class: 'stat' }, `${tests.length} / ${homework.length}`))),
     h('form', { class: 'card', onsubmit: safe(async e => {
         e.preventDefault(); const f = e.target; const d = formData(f);
         const r = await api('POST', '/api/users', { login: d.login, name: d.name, unit: d.unit, password: d.password, consentPaper: f.consentPaper.checked, minor: f.minor.checked });
@@ -861,19 +925,85 @@ async function viewAdmin() {
         h('span', {}, 'Письменное согласие на обработку ПДн получено (от родителя — для несовершеннолетних)')),
       h('button', { class: 'btn', type: 'submit' }, 'Создать аккаунт'), created),
     h('div', { class: 'card' }, h('h3', {}, 'Управление составом'),
-      h('p', { class: 'small muted' }, 'Назначение инструкторов, сброс паролей и удаление — во вкладке «Отряд».'),
-      quick('Открыть «Отряд»', () => go('squad'), 'btn ghost')));
+      h('p', { class: 'small muted' }, 'Назначение инструкторов, сброс паролей и удаление — в разделе «Состав».'),
+      quick('Открыть «Состав»', () => go('squad'), 'btn ghost')));
 }
 
+// ---------- Инструкция ----------
+function helpContent(guest) {
+  const sec = (ic, title, open, ...body) => h('details', { class: 'help-sec', open: open || null },
+    h('summary', {}, icon(ic), h('span', {}, title)), h('div', { class: 'help-body' }, body));
+  const steps = (...items) => h('ol', { class: 'steps' }, items.map(t => h('li', {}, t)));
+  const go2 = (tab, label) => guest ? h('b', {}, label) : h('button', { class: 'linklike', onclick: () => go(tab) }, label);
+  return h('div', { class: 'help' },
+    sec('user', 'Как зарегистрироваться', true,
+      steps('Откройте сайт отряда или бота отряда в Telegram и нажмите кнопку «Отряд».',
+        'На экране входа выберите вкладку «Регистрация».',
+        'Укажите фамилию и имя — так вас увидит командир.',
+        'Придумайте логин латинскими буквами (например, ivanov) и пароль не короче 6 символов. Запишите их.',
+        'Если вам меньше 18 лет — поставьте галочку «Мне меньше 18 лет»: регистрацию подтверждает родитель (впишите его ФИО и отметьте согласие).',
+        'Отметьте согласие на обработку персональных данных и нажмите «Зарегистрироваться».'),
+      h('p', { class: 'muted small' }, 'Если командир выдал вам готовый логин и пароль — регистрироваться не нужно, просто войдите на вкладке «Вход».')),
+    sec('logout', 'Как войти и как войти через Telegram', false,
+      steps('Вкладка «Вход» → логин и пароль → «Войти».',
+        'В Telegram: откройте бота отряда → кнопка «Отряд» внизу → войдите один раз логином и паролем. Аккаунт привяжется, дальше вход будет автоматическим.',
+        'Забыли пароль — напишите командиру, он выдаст новый. Затем смените его в разделе «Профиль».')),
+    sec('home', 'Где что находится', !guest,
+      h('ul', { class: 'map' },
+        h('li', {}, icon('home'), h('div', {}, go2('home', 'Главная'), ' — сводка: ваша посещаемость, сданные заветы и зачёты, задания, ближайшие события.')),
+        h('li', {}, icon('clock'), h('div', {}, go2('schedule', 'Расписание'), ' — когда и где занятия, что взять с собой.')),
+        h('li', {}, icon('check'), h('div', {}, go2('attendance', 'Посещаемость'), ' — ваши отметки «был / не был» по каждому занятию.')),
+        h('li', {}, icon('shield'), h('div', {}, go2('zavety', 'Заветы'), ' — заветы отряда и ваш результат: зачёт или незачёт.')),
+        h('li', {}, icon('award'), h('div', {}, go2('tests', 'Зачёты'), ' — нормативы (узлы, СЛР, жгут…), результаты и комментарии инструктора.')),
+        h('li', {}, icon('book'), h('div', {}, go2('homework', 'Задание на дом'), ' — задания и сроки. Сделали — поставьте галочку «Выполнено».')),
+        h('li', {}, icon('calendar'), h('div', {}, go2('calendar', 'Календарь'), ' — все соревнования и занятия на месяц.')),
+        h('li', {}, icon('flag'), h('div', {}, go2('competitions', 'Мероприятия'), ' — сбор состава, тактика, обсуждение.')),
+        h('li', {}, icon('users'), h('div', {}, go2('squad', 'Состав'), ' — кто в отряде, роли и звенья.')),
+        h('li', {}, icon('camera'), h('div', {}, go2('photos', 'Фото'), ' — ссылки на фотографии с занятий.')),
+        h('li', {}, icon('user'), h('div', {}, go2('profile', 'Профиль'), ' — смена пароля, Telegram, согласие на обработку данных.')))),
+    sec('flag', 'Бойцу: как записаться на соревнование', false,
+      steps('Откройте «Мероприятия» и нажмите «Открыть» у нужного соревнования.',
+        'В блоке «Вы участвуете?» выберите «Еду», «Под вопросом» или «Не могу».',
+        'Командир утвердит состав — вы увидите себя в блоке «Утверждённый состав».',
+        'В блоке «Тактика» подсвечены ваши этапы. Вопросы и предложения пишите в «Обсуждение тактики».')),
+    sec('admin', 'Командиру и инструкторам', false,
+      h('p', {}, 'Все быстрые действия собраны в разделе ', go2('admin', 'Управление'), '.'),
+      steps('Занятие: «Расписание» → «+ Занятие» → дата, время, место, план.',
+        'Посещаемость: «Посещаемость» → выберите занятие → у каждого «Был», «Не был» или «Уваж.». Кнопка «Отметить всех неотмеченных» экономит время.',
+        'Заветы: добавьте текст завета, затем в таблице нажимайте на клетку: пусто → З (зачёт) → Н (незачёт).',
+        'Зачёты: «+ Зачёт» → выберите зачёт в списке → у каждого «Зачёт» или «Незачёт»; кнопка 💬 — комментарий (время, ошибки).',
+        'Соревнование: «Мероприятия» → «+ Соревнование» → после сбора ответов отметьте галочками команду в «Утвердить состав».',
+        'Тактика: в карточке соревнования «Составить тактику» → общий план, этапы, нажатием на имя назначьте бойцов.',
+        'Аккаунт бойцу: «Управление» → «Создать аккаунт бойцу» (нужно письменное согласие). Пароль передайте лично.',
+        'Роли и пароли: «Состав» → роль (Боец / Инструктор / Командир), «Сбросить пароль», «Удалить».')),
+    sec('info', 'Персональные данные', false,
+      h('p', {}, 'Мы храним только то, что нужно для работы отряда: ФИО, логин, звено, отметки посещаемости, результаты зачётов, ответы на сбор и сообщения. Данные видят командир, инструкторы и участники отряда.'),
+      h('p', {}, 'Отозвать согласие можно в «Профиле» кнопкой «Отозвать согласие и удалить аккаунт» — все ваши данные будут удалены.')),
+  );
+}
+async function viewHelp() { return helpContent(false); }
+
 const VIEWS = { home: viewHome, admin: viewAdmin, schedule: viewSchedule, attendance: viewAttendance, zavety: viewZavety, tests: viewTests,
-  calendar: viewCalendar, competitions: viewCompetitions, homework: viewHomework, photos: viewPhotos, squad: viewSquad, profile: viewProfile };
+  calendar: viewCalendar, competitions: viewCompetitions, homework: viewHomework, photos: viewPhotos, squad: viewSquad, profile: viewProfile,
+  help: viewHelp };
 
 // ---------- запуск ----------
+function loadTelegram() {
+  const inTg = /tgWebApp/.test(location.hash + location.search) || !!window.TelegramWebviewProxy;
+  if (!inTg) return Promise.resolve();
+  return new Promise(resolve => {
+    const s = document.createElement('script'); s.src = 'https://telegram.org/js/telegram-web-app.js';
+    s.onload = s.onerror = resolve; document.head.append(s); setTimeout(resolve, 4000);
+  });
+}
 async function init() {
+  await loadTelegram();
+  tg = window.Telegram && window.Telegram.WebApp || null;
+  inTelegram = !!(tg && tg.initData);
   if (inTelegram) {
     tg.ready(); tg.expand();
     if (tg.colorScheme === 'dark') document.documentElement.dataset.theme = 'dark';
-    try { tg.setHeaderColor('#1d4fa3'); } catch {}
+    try { tg.setHeaderColor('#0b2550'); } catch {}
     tg.BackButton.onClick(() => { if (state.openComp) { state.openComp = null; go('competitions'); } else go('home'); });
   } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark';
 

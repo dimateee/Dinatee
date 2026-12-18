@@ -156,7 +156,7 @@ renderAuth = function (...args) {
   card.prepend(h('div', { class: 'demo-box' },
     h('b', {}, 'Демо-версия'), h('div', { class: 'small' }, 'Войдите одной кнопкой или логином (пароль у всех demo123):'),
     h('div', { class: 'row', style: 'margin-top:8px' },
-      h('button', { class: 'btn orange sm', onclick: () => demoLogin('admin') }, '⭐ Как админ'),
+      h('button', { class: 'btn accent sm', onclick: () => demoLogin('admin') }, 'Как админ'),
       h('button', { class: 'btn sm', onclick: () => demoLogin('instructor') }, 'Как инструктор'),
       h('button', { class: 'btn ghost sm', onclick: () => demoLogin('ilya') }, 'Как боец'))));
 };
@@ -166,10 +166,11 @@ document.body.append(h('div', { class: 'demo-ribbon' }, 'Демо · данны�
 `;
 
 const demoCss = `
-.demo-box { background: linear-gradient(120deg, #fff7ed, #ede9fe); border: 1px dashed #f07a1a; border-radius: 14px; padding: 12px; margin-bottom: 14px; }
-[data-theme="dark"] .demo-box { background: linear-gradient(120deg, #3a2a1c, #2a1f45); }
-.demo-ribbon { position: fixed; left: 50%; transform: translateX(-50%); bottom: 10px; z-index: 40; background: rgba(24, 32, 46, .85);
-  color: #fff; font-size: .78rem; padding: 6px 14px; border-radius: 99px; white-space: nowrap; backdrop-filter: blur(4px); }
+.demo-box { background: #fff7f0; border: 1px solid #f9c9a8; border-left: 3px solid #f26a1b; border-radius: 8px; padding: 12px; margin-bottom: 14px; }
+[data-theme="dark"] .demo-box { background: #2a1d12; border-color: #5a3a20; }
+.demo-ribbon { position: fixed; right: 12px; bottom: 12px; z-index: 40; background: #0b2550; border-left: 3px solid #f26a1b;
+  color: #fff; font-size: .78rem; padding: 6px 12px; border-radius: 6px; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
+@media (max-width: 900px) { .demo-ribbon { left: 0; right: 0; bottom: 0; border-radius: 0; text-align: center; border-left: 0; border-top: 3px solid #f26a1b; } }
 .demo-ribbon button { background: none; border: 0; color: #fbbf24; cursor: pointer; padding: 0; font: inherit; text-decoration: underline; }
 main { padding-bottom: 80px; }
 `;
@@ -199,10 +200,7 @@ ${read('public/art.js')}
 </script>
 <script>
 const LOGO_SRC = ${JSON.stringify(logo)};
-${appJs.split("'/logo.jpg'").join('LOGO_SRC')}
-</script>
-<script>
-${demoUi}
+${appJs.split("'/logo.jpg'").join('LOGO_SRC').replace(/\ninit\(\);\s*$/, '\n' + demoUi + '\ninit();\n')}
 </script>
 </body>
 </html>

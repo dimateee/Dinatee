@@ -6,6 +6,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 
 const PORT = Number(process.env.PORT) || 3000;
 const BOT_TOKEN = process.env.BOT_TOKEN || '';        // токен от @BotFather (необязательно)
@@ -114,9 +115,13 @@ function tooManyAttempts(key) {
 function recordFail(key) { (attempts.get(key) || attempts.set(key, []).get(key)).push(Date.now()); }
 
 // ---------- утилиты ----------
-function send(res, status, data) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(data));
+function send(res, status, data, req) {
+  const body = Buffer.from(JSON.stringify(data));
+  const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+  if (req && body.length > 1024 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+    headers['Content-Encoding'] = 'gzip'; res.writeHead(status, headers); return res.end(zlib.gzipSync(body));
+  }
+  res.writeHead(status, headers); res.end(body);
 }
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -449,13 +454,36 @@ route('GET', '/api/config', { public: true }, async () => ({ consentVersion: CON
 // ---------- статика ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
+// Файлы сайта читаются один раз и отдаются из памяти: сжатые gzip, с ETag и кешированием
+const staticCache = new Map();
+function loadStatic(file) {
+  let entry = staticCache.get(file);
+  const mtime = fs.statSync(file).mtimeMs;
+  if (entry && entry.mtime === mtime) return entry;
+  const raw = fs.readFileSync(file);
+  const type = MIME[path.extname(file)] || 'application/octet-stream';
+  const compressible = /^(text\/|application\/json|image\/svg)/.test(type);
+  entry = { mtime, raw, type, gz: compressible ? zlib.gzipSync(raw, { level: 9 }) : null,
+    etag: '"' + crypto.createHash('sha1').update(raw).digest('base64url').slice(0, 16) + '"' };
+  staticCache.set(file, entry);
+  return entry;
+}
 function serveStatic(req, res, pathname) {
-  let file = path.normalize(path.join(PUBLIC_DIR, decodeURIComponent(pathname)));
+  let file;
+  try { file = path.normalize(path.join(PUBLIC_DIR, decodeURIComponent(pathname))); } catch { res.writeHead(400); return res.end(); }
   if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end(); }
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(PUBLIC_DIR, 'index.html');
-  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
-    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
-  fs.createReadStream(file).pipe(res);
+  const e = loadStatic(file);
+  const headers = { 'Content-Type': e.type, ETag: e.etag, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+    // HTML всегда проверяется заново, остальное кешируется на день и сверяется по ETag
+    'Cache-Control': file.endsWith('.html') ? 'no-cache' : 'public, max-age=86400', Vary: 'Accept-Encoding' };
+  if (req.headers['if-none-match'] === e.etag) { res.writeHead(304, headers); return res.end(); }
+  const gzip = e.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  if (gzip) headers['Content-Encoding'] = 'gzip';
+  const body = gzip ? e.gz : e.raw;
+  headers['Content-Length'] = body.length;
+  res.writeHead(200, headers);
+  res.end(req.method === 'HEAD' ? undefined : body);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -476,7 +504,7 @@ const server = http.createServer(async (req, res) => {
     }
     const result = await r.handler(req, body, user, params);
     if (req.method !== 'GET') saveDb();
-    send(res, 200, result);
+    send(res, 200, result, req);
   } catch (e) {
     send(res, e.status || 400, { error: e.status ? e.message : 'Ошибка запроса' });
     if (!e.status) console.error(e);
