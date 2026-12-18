@@ -3,6 +3,8 @@
 import { env, botToken, tokenProblem } from "../lib/telegram-auth.mjs";
 import { plategaCreds } from "../lib/platega.mjs";
 import { ensureWebhook } from "../lib/telegram-bot.mjs";
+import { ensureBotSetup } from "../lib/bot-setup.mjs";
+import { preferredBase, netlifyBase, probeSite } from "../lib/site-url.mjs";
 
 // Ключи Platega проверяем запросом несуществующего платежа: 404 — ключи верные, 401 — нет
 async function checkPlatega() {
@@ -35,11 +37,11 @@ async function checkBot() {
 
 // Бот отвечает и видит «Подтвердить вход» только если вебхук указывает на этот сайт.
 // Проверка сама его и чинит (см. netlify/lib/telegram-bot.mjs) — вручную ничего делать не нужно.
-async function checkWebhook(origin) {
+async function checkWebhook(origin, context) {
   const token = botToken();
   if (tokenProblem(token)) return "нельзя проверить без BOT_TOKEN";
   try {
-    const fixed = await ensureWebhook(origin);
+    const fixed = await ensureWebhook(origin, { context, recheck: true });
     if (!fixed.ok && !fixed.skipped) return `ОШИБКА: не удалось подключить бота к сайту — ${fixed.error}`;
     const d = await (await fetch(`https://api.telegram.org/bot${token}/getWebhookInfo`)).json();
     const info = d?.result || {};
@@ -111,13 +113,28 @@ async function checkAi() {
   }
 }
 
-export default async (req) => {
+// Свой домен действительно открывает этот сайт? Если нет — почти всегда слетели DNS-записи у
+// регистратора: бот при этом работает через запасной адрес netlify.app, но сайт по домену не открыт.
+async function checkDomain(origin, context) {
+  const domain = preferredBase(origin, context);
+  const spare = netlifyBase(context);
+  if (!domain || domain === spare) return `свой домен не подключён, сайт работает по адресу ${domain || spare || origin}`;
+  if (await probeSite(domain, context?.site?.id)) return `ок, ${domain}`;
+  return `ОШИБКА: ${domain} не открывает этот сайт — проверь DNS у регистратора домена: запись A для ${new URL(domain).hostname} → 75.2.60.5, `
+    + `запись CNAME для www → ${spare ? new URL(spare).hostname : "<проект>.netlify.app"} (или NS-серверы Netlify). Пока не исправлено, бот даёт ссылки на ${spare || "запасной адрес"}`;
+}
+
+export default async (req, context) => {
   const origin = new URL(req.url).origin;
-  const [bot, ai, pay, webhook] = await Promise.all([checkBot(), checkAi(), checkPlatega(), checkWebhook(origin)]);
+  const [bot, ai, pay, webhook, domain] = await Promise.all([checkBot(), checkAi(), checkPlatega(), checkWebhook(origin, context), checkDomain(origin, context)]);
+  // Кнопка меню, команды и описание бота — заодно привести в порядок
+  const setup = await ensureBotSetup({ origin, context, refresh: true }).catch(() => null);
   return Response.json(
     {
+      domain,
       bot_token: bot,
       telegram_webhook: webhook,
+      bot_menu_button: setup?.appUrl ? `«Открыть RITM» → ${setup.appUrl}` : "не удалось проверить",
       ai_provider: ai.provider,
       ai_key: ai.key,
       ai_model: ai.model,

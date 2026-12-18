@@ -6,10 +6,10 @@ import { botUsername } from "../lib/auth.mjs";
 import { ensureWebhook } from "../lib/telegram-bot.mjs";
 import { PLANS } from "../lib/platega.mjs";
 
-export default async (req) => {
+export default async (req, context) => {
   const [bot] = await Promise.all([
     botUsername().catch(() => null),
-    ensureWebhook(new URL(req.url).origin).catch(() => null),
+    ensureWebhook(new URL(req.url).origin, { context }).catch(() => null),
   ]);
   return Response.json(
     { bot, prices: { month: PLANS.month.rub, year: PLANS.year.rub } },

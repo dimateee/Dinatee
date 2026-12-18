@@ -4,7 +4,12 @@
 // вручную по ссылке из README. Если этого не сделать, или сайт переехал на новый адрес, бот
 // молча не отвечал на /start и не видел нажатие «Подтвердить вход» при входе на сайт.
 // Теперь сайт сам проверяет вебхук и ставит его на свой адрес — при открытии сайта
-// (/api/config), при начале входа (/api/auth-start) и в /api/health.
+// (/api/config), при начале входа (/api/auth-start), в /api/health и раз в 5 минут из
+// планировщика напоминаний (см. netlify/lib/bot-setup.mjs).
+//
+// Адрес вебхука — <проект>.netlify.app, а не свой домен: если у домена слетят DNS или сертификат,
+// Telegram всё равно достучится до бота (так и было: ritmru.ru смотрел на заглушку регистратора
+// с самоподписанным сертификатом, и /start не доходил). См. netlify/lib/site-url.mjs.
 //
 // Вебхук ставится с секретом (secret_token): Telegram присылает его в заголовке каждого запроса,
 // и telegram-webhook.mjs сверяет его — так никто, кроме Telegram, не может прислать боту поддельное
@@ -12,6 +17,7 @@
 import crypto from "node:crypto";
 import { getStore } from "@netlify/blobs";
 import { env, botToken, tokenProblem } from "./telegram-auth.mjs";
+import { netlifyBase, isPreviewHost } from "./site-url.mjs";
 
 const store = () => globalThis.__ritmAuthStore || getStore({ name: "ritm-auth", consistency: "strong" });
 const ALLOWED_UPDATES = ["message", "callback_query", "pre_checkout_query"];
@@ -26,40 +32,56 @@ export function checkWebhookSecret(req) {
 }
 
 export async function tg(method, body) {
-  const r = await fetch(`https://api.telegram.org/bot${botToken()}/${method}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body || {}),
-  });
-  return r.json().catch(() => ({ ok: false, description: `HTTP ${r.status}` }));
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${botToken()}/${method}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body || {}),
+      signal: AbortSignal.timeout(15000),
+    });
+    const d = await r.json().catch(() => ({ ok: false, description: `HTTP ${r.status}` }));
+    if (!d?.ok) console.warn(`telegram ${method}:`, d?.description || r.status);
+    return d;
+  } catch (e) {
+    console.warn(`telegram ${method}:`, e?.message || e);
+    return { ok: false, description: String(e?.message || e) };
+  }
 }
 
-// Адрес сайта для вебхука: SITE_URL, если задан, иначе адрес, с которого пришёл запрос.
-// Превью и ветки Netlify (deploy-preview-1--site.netlify.app, branch--site.netlify.app) не трогают
-// вебхук — иначе бот «переехал» бы на временный адрес.
+// Адрес сайта из настроек: SITE_URL, если задан, иначе адрес, с которого пришёл запрос.
+// Для кнопок бота используй workingBase() из site-url.mjs — он проверяет, что домен жив.
 export function siteBase(origin) {
   return String(env("SITE_URL") || origin || "").replace(/\/+$/, "");
 }
-const isPreviewHost = (url) => { try { return new URL(url).hostname.includes("--"); } catch { return true; } };
+
+// Куда ставить вебхук: WEBHOOK_BASE_URL, иначе постоянный адрес проекта <имя>.netlify.app,
+// иначе (локальный запуск, тесты) — SITE_URL или адрес запроса.
+// Превью и ветки Netlify (deploy-preview-1--site.netlify.app, branch--site.netlify.app) вебхук
+// не трогают — иначе бот «переехал» бы на временный адрес.
+export function webhookBase(origin, context) {
+  return String(env("WEBHOOK_BASE_URL") || netlifyBase(context) || siteBase(origin)).replace(/\/+$/, "");
+}
 
 // Пришёл запрос без нашего секрета — вебхук, скорее всего, переставили вручную старой ссылкой
 // (без секрета). Переставляем его заново, но не чаще раза в 10 минут: если это поток подделок,
 // бот не начнёт без конца дёргать setWebhook.
-export async function repairWebhook(origin) {
+export async function repairWebhook(origin, context) {
   const last = await store().get("webhook-repair", { type: "json" }).catch(() => null);
   if (last?.at && Date.now() - last.at < 10 * 60 * 1000) return { ok: false, skipped: "recent" };
   await store().setJSON("webhook-repair", { at: Date.now() }).catch(() => {});
-  return ensureWebhook(origin, { force: true });
+  return ensureWebhook(origin, { force: true, context });
 }
 
-export async function ensureWebhook(origin, { force = false } = {}) {
+// recheck — не верить кешу этого запуска функции и спросить Telegram (планировщик раз в 5 минут:
+// вебхук мог переставить старый проект Netlify с тем же BOT_TOKEN)
+export async function ensureWebhook(origin, { force = false, recheck = false, context } = {}) {
   const problem = tokenProblem(botToken());
   if (problem) return { ok: false, error: problem };
-  const base = siteBase(origin);
+  if (origin && isPreviewHost(origin)) return { ok: true, skipped: "preview" };
+  const base = webhookBase(origin, context);
   if (!/^https:\/\//.test(base)) return { ok: false, error: "not_https" };
-  if (isPreviewHost(base) && !env("SITE_URL")) return { ok: true, skipped: "preview" };
   const url = `${base}/api/telegram-webhook`;
-  if (!force && confirmedUrl === url) return { ok: true, url, cached: true };
+  if (!force && !recheck && confirmedUrl === url) return { ok: true, url, cached: true };
 
   const info = await tg("getWebhookInfo").catch(() => null);
   const cur = info?.result || {};
