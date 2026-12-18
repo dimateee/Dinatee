@@ -37,6 +37,7 @@ import { Tur1, TUR1_FRAMES } from "./episodes/tur/Tur1";
 import { Tur2, TUR2_FRAMES } from "./episodes/tur/Tur2";
 import { Kira, KIRA_FRAMES } from "./episodes/kira/Kira";
 import { KiraQR, KIRAQR_FRAMES } from "./episodes/kira/KiraQR";
+import { Elka, ELKA_FRAMES } from "./episodes/elka/Elka";
 import { DbCast } from "./episodes/db/DbCast";
 import { Cam1, CAM1_FRAMES } from "./episodes/cam/Cam1";
 import { EP1 } from "./series66/ep1";
@@ -80,6 +81,7 @@ export const RemotionRoot: React.FC = () => {
       <Composition id="Tur1" component={Tur1} defaultProps={{ withAudio: false }} durationInFrames={TUR1_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="Tur2" component={Tur2} defaultProps={{ withAudio: false }} durationInFrames={TUR2_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="Kira" component={Kira} durationInFrames={KIRA_FRAMES} fps={30} width={1080} height={1920} />
+      <Composition id="Elka" component={Elka} durationInFrames={ELKA_FRAMES} fps={25} width={1920} height={1080} />
       <Composition id="KiraQR" component={KiraQR} durationInFrames={KIRAQR_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="TurTest" component={TurTest} defaultProps={{ v: 0 }} durationInFrames={60} fps={30} width={1080} height={1920} />
       <Composition id="AnimeTest" component={AnimeTest} defaultProps={{ v: 0 }} durationInFrames={60} fps={30} width={1080} height={1920} />

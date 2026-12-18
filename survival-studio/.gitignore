@@ -34,3 +34,5 @@ episodes/*/*_youtube.mp4
 episodes/*/draft/full_ad.mp4
 video/public/kira/
 video/src/episodes/kira/qr_matrix.json
+video/public/elka/
+video/src/episodes/elka/elka_data.json
