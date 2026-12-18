@@ -30,6 +30,7 @@ async function api(method, url, body) {
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && state.user) { logoutLocal(); throw new Error('Сессия истекла, войдите снова'); }
   if (!res.ok) throw new Error(data.error || 'Ошибка сервера');
+  if (body && method !== 'GET' && (['pass', 'present', 'yes'].includes(body.status) || body.done === true)) confetti();
   return data;
 }
 function toast(text) {
@@ -140,9 +141,11 @@ function renderAuth(mode = 'login', error = '', tgName = '') {
       h('span', {}, 'Я даю ', h('a', { href: '#', onclick: e => { e.preventDefault(); showConsent(); } }, 'согласие на обработку персональных данных'), ' на условиях, изложенных в тексте согласия')),
     h('button', { class: 'btn orange', type: 'submit', style: 'width:100%' }, 'Зарегистрироваться'));
 
-  app.append(h('div', { class: 'auth' },
-    h('div', { class: 'auth-head' }, h('img', { src: '/logo.jpg', alt: 'Эмблема ВСКС' }),
-      h('h1', { style: 'margin-top:10px' }, 'ШСО «Авангард»'), h('div', { class: 'muted' }, 'Школьный спасательный отряд')),
+  app.append(h('div', { class: 'auth-bg', 'aria-hidden': 'true' }, art('waves')), h('div', { class: 'auth' },
+    h('div', { class: 'auth-head' },
+      art('lifebuoy', 'deco deco-1 float'), art('firstaid', 'deco deco-2 float'), art('knot', 'deco deco-3 float'),
+      h('img', { src: '/logo.jpg', alt: 'Эмблема ВСКС', class: 'logo-pop' }),
+      h('h1', { class: 'gradient-text', style: 'margin-top:10px' }, 'ШСО «Авангард»'), h('div', { class: 'muted' }, 'Школьный спасательный отряд · всегда готов помочь')),
     h('div', { class: 'card' },
       inTelegram ? h('div', { class: 'note' }, 'Войдите один раз — аккаунт привяжется к Telegram, и дальше вход будет автоматическим.') : null,
       h('div', { class: 'tabs' },
@@ -162,9 +165,9 @@ function logoutLocal() { state.token = ''; state.user = null; localStorage.remov
 
 // ---------- каркас ----------
 const TABS = [
-  ['home', 'Главная'], ['admin', '⚙ Админ', 'staff'], ['schedule', 'Расписание'], ['attendance', 'Посещаемость'], ['zavety', 'Заветы'],
-  ['tests', 'Зачёты'], ['calendar', 'Календарь'], ['competitions', 'Мероприятия'], ['homework', 'Задание на дом'],
-  ['photos', 'Фото'], ['squad', 'Отряд'], ['profile', 'Профиль'],
+  ['home', '🏠 Главная'], ['admin', '⚙️ Админ', 'staff'], ['schedule', '🕒 Расписание'], ['attendance', '✅ Посещаемость'], ['zavety', '📜 Заветы'],
+  ['tests', '🏅 Зачёты'], ['calendar', '📅 Календарь'], ['competitions', '🚁 Мероприятия'], ['homework', '📚 Задание на дом'],
+  ['photos', '📷 Фото'], ['squad', '👥 Отряд'], ['profile', '👤 Профиль'],
 ];
 const visibleTabs = () => TABS.filter(t => t[2] !== 'staff' || isStaff());
 async function renderShell() {
@@ -179,6 +182,7 @@ async function renderShell() {
         h('button', { class: 'me-btn', onclick: () => go('profile') }, state.user.role === 'admin' ? '⭐ ' : '', state.user.name)),
       nav),
     h('div', { class: 'stripe' }),
+    h('div', { class: 'bg-blobs', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
     h('main', { id: 'main' }));
   await go(state.tab);
 }
@@ -188,13 +192,13 @@ async function go(tab) {
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   const active = document.querySelector('.nav button.active'); if (active) active.scrollIntoView({ inline: 'center', block: 'nearest' });
   const main = document.getElementById('main'); if (!main) return;
-  main.innerHTML = ''; main.append(h('div', { class: 'empty' }, 'Загрузка…'));
+  main.innerHTML = ''; main.append(loader());
   try {
     const [{ users }, { user }] = await Promise.all([api('GET', '/api/users'), api('GET', '/api/me')]);
     state.users = users; state.user = user;
     const view = await VIEWS[tab]();
     if (state.tab !== tab) return;
-    main.innerHTML = ''; main.append(view);
+    main.innerHTML = ''; main.classList.remove('page-enter'); void main.offsetWidth; main.classList.add('page-enter'); main.append(view); countUp(main);
   } catch (e) { main.innerHTML = ''; main.append(h('div', { class: 'error' }, e.message)); }
   if (inTelegram) { tab === 'home' ? tg.BackButton.hide() : tg.BackButton.show(); }
 }
@@ -212,27 +216,37 @@ async function viewHome() {
   const next = competitions.filter(c => c.date >= todayStr());
   const openHw = homework.filter(hw => !hw.done.includes(me) && (!hw.due || hw.due >= todayStr()));
   return h('div', {},
-    h('h2', {}, `Привет, ${state.user.name.split(' ').slice(-1)[0]}!`),
-    h('p', { class: 'muted', style: 'margin-top:-4px' }, `${ROLE[state.user.role]}${state.user.unit ? ' · ' + state.user.unit : ''}`),
+    h('div', { class: 'hero' },
+      h('div', { class: 'hero-text' },
+        h('div', { class: 'hero-badge' }, ROLE[state.user.role], state.user.unit ? ' · ' + state.user.unit : ''),
+        h('h2', {}, `Привет, ${state.user.name.split(' ').slice(-1)[0]}! 👋`),
+        h('p', {}, next[0] ? `До «${next[0].title}» — ${daysLeft(next[0].date)}` : 'Тренируйся, сдавай зачёты и будь готов помочь!')),
+      art('helicopter', 'hero-art'), art('waves', 'hero-waves')),
     h('div', { class: 'grid' },
-      h('div', { class: 'card', style: 'cursor:pointer', onclick: () => go('attendance') },
+      h('div', { class: 'card stat-card c-green', onclick: () => go('attendance') }, art('lifebuoy', 'stat-art'),
         h('div', { class: 'muted small' }, 'Моя посещаемость'), h('div', { class: 'stat' }, pct === null ? '—' : pct + '%'),
         h('div', { class: 'muted small' }, `${present} из ${marked.length} занятий`)),
-      h('div', { class: 'card', style: 'cursor:pointer', onclick: () => go('zavety') },
+      h('div', { class: 'card stat-card c-violet', onclick: () => go('zavety') }, art('medal', 'stat-art'),
         h('div', { class: 'muted small' }, 'Заветы сданы'), h('div', { class: 'stat' }, `${passed}/${zavety.length}`),
         h('div', { class: 'bar', style: 'margin-top:8px' }, h('i', { style: `width:${zavety.length ? passed / zavety.length * 100 : 0}%` }))),
-      h('div', { class: 'card', style: 'cursor:pointer', onclick: () => go('homework') },
+      h('div', { class: 'card stat-card c-orange', onclick: () => go('homework') }, art('knot', 'stat-art'),
         h('div', { class: 'muted small' }, 'Невыполненные задания'), h('div', { class: 'stat' }, openHw.length),
         h('div', { class: 'muted small' }, openHw[0] ? openHw[0].title : 'Всё сделано 👍'))),
     (() => { const nt = trainings.filter(t => t.date >= todayStr()).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')))[0];
-      return nt ? h('div', { class: 'card', style: 'cursor:pointer', onclick: () => go('schedule') }, h('div', { class: 'muted small' }, 'Следующее занятие'),
+      return nt ? h('div', { class: 'card next-card', onclick: () => go('schedule') }, art('calendar', 'next-art'), h('div', { class: 'muted small' }, 'Следующее занятие'),
         h('b', {}, nt.title), h('div', { class: 'muted small' }, fmtDate(nt.date), nt.time ? ' · ' + nt.time : '', nt.place ? ' · ' + nt.place : '')) : null; })(),
     h('div', { class: 'card' },
       h('div', { class: 'spread' }, h('h3', {}, 'Ближайшие соревнования и мероприятия'), h('button', { class: 'btn ghost sm', onclick: () => go('calendar') }, 'Календарь')),
       next.length ? next.slice(0, 4).map(c => h('div', { class: 'list-item' },
         h('div', {}, h('b', {}, c.title), h('div', { class: 'muted small' }, fmtDate(c.date), c.place ? ' · ' + c.place : '')),
         h('div', { class: 'row' }, signupPill(c.signups[me]), h('button', { class: 'btn sm', onclick: () => openCompetition(c.id) }, 'Открыть'))))
-        : h('div', { class: 'empty' }, 'Пока ничего не запланировано')));
+        : empty('Пока ничего не запланировано')));
+}
+function daysLeft(d) {
+  const n = Math.round((new Date(d + 'T00:00:00') - new Date(todayStr() + 'T00:00:00')) / 864e5);
+  if (n === 0) return 'сегодня! 🔥'; if (n === 1) return 'завтра!';
+  const w = n % 10 === 1 && n % 100 !== 11 ? 'день' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'дня' : 'дней';
+  return `${n} ${w}`;
 }
 function signupPill(s) {
   if (s === 'yes') return h('span', { class: 'pill green' }, 'Еду');
@@ -250,7 +264,7 @@ async function viewAttendance() {
     wrap.append(h('h2', {}, 'Моя посещаемость'), h('div', { class: 'card' },
       trainings.length ? trainings.map(t => h('div', { class: 'list-item' },
         h('div', {}, h('b', {}, t.title), h('div', { class: 'muted small' }, fmtDate(t.date), t.place ? ' · ' + t.place : '')),
-        attPill(t.attendance[me]))) : h('div', { class: 'empty' }, 'Занятий пока нет')));
+        attPill(t.attendance[me]))) : empty('Занятий пока нет')));
     return wrap;
   }
   // командир / инструктор
@@ -266,7 +280,7 @@ async function viewAttendance() {
     h('button', { class: 'btn', type: 'submit' }, 'Создать и отметить'));
   wrap.append(h('h2', {}, 'Посещаемость'), addForm);
 
-  if (!trainings.length) { wrap.append(h('div', { class: 'empty' }, 'Создайте первое занятие')); return wrap; }
+  if (!trainings.length) { wrap.append(empty('Создайте первое занятие')); return wrap; }
   const selId = trainings.some(t => t.id === state.openTraining) ? state.openTraining : trainings[0].id;
   const t = trainings.find(x => x.id === selId);
   const select = h('select', { onchange: e => { state.openTraining = e.target.value; reload(); } },
@@ -325,7 +339,7 @@ async function viewZavety() {
       h('div', { class: 'bar', style: 'margin:8px 0 4px' }, h('i', { style: `width:${zavety.length ? passed / zavety.length * 100 : 0}%` })),
       zavety.length ? zavety.map((z, i) => h('div', { class: 'list-item' },
         h('div', { style: 'flex:1;min-width:200px' }, h('b', {}, `${i + 1}. `), z.text), zavetPill(z.results[me])))
-        : h('div', { class: 'empty' }, 'Заветы ещё не добавлены')));
+        : empty('Заветы ещё не добавлены')));
     return wrap;
   }
   wrap.append(h('form', { class: 'card', onsubmit: safe(async e => {
@@ -400,7 +414,7 @@ async function viewCalendar() {
     h('div', { class: 'card' }, h('h3', {}, `Соревнования: ${MONTHS_N[m].toLowerCase()}`),
       inMonth.length ? inMonth.map(c => h('div', { class: 'list-item' },
         h('div', {}, h('b', {}, c.title), h('div', { class: 'muted small' }, fmtDate(c.date), c.place ? ' · ' + c.place : '')),
-        h('button', { class: 'btn sm', onclick: () => openCompetition(c.id) }, 'Подробнее'))) : h('div', { class: 'empty' }, 'В этом месяце соревнований нет')));
+        h('button', { class: 'btn sm', onclick: () => openCompetition(c.id) }, 'Подробнее'))) : empty('В этом месяце соревнований нет')));
 }
 
 // ---------- Соревнования: сбор состава и стратегия ----------
@@ -433,7 +447,7 @@ async function viewCompetitions() {
     h('div', { class: 'spread' }, h('h2', {}, 'Соревнования и мероприятия'),
       isStaff() ? h('div', { class: 'row' }, h('button', { class: 'btn orange sm', onclick: () => competitionForm(null, 'competition') }, '+ Соревнование'),
         h('button', { class: 'btn sm', onclick: () => competitionForm(null, 'event') }, '+ Мероприятие')) : null),
-    h('div', { class: 'card' }, h('h3', {}, 'Предстоящие'), upcoming.length ? upcoming.map(item) : h('div', { class: 'empty' }, 'Нет запланированных')),
+    h('div', { class: 'card' }, h('h3', {}, 'Предстоящие'), upcoming.length ? upcoming.map(item) : empty('Нет запланированных')),
     past.length ? h('div', { class: 'card' }, h('h3', {}, 'Прошедшие'), past.map(item)) : null);
 }
 function openCompetition(cid) { state.openComp = cid; go('competitions'); }
@@ -475,7 +489,7 @@ function teamCard(c) {
   if (!isStaff()) {
     return h('div', { class: 'card' }, h('h3', {}, 'Утверждённый состав' + limit),
       c.team.length ? c.team.map((uid, i) => h('div', { class: 'list-item' }, `${i + 1}. ${userName(uid)}`, uid === state.user.id ? h('span', { class: 'pill blue' }, 'Вы в составе') : null))
-        : h('div', { class: 'empty' }, 'Командир ещё не утвердил состав'));
+        : empty('Командир ещё не утвердил состав'));
   }
   const toggle = uid => safe(async () => {
     const team = c.team.includes(uid) ? c.team.filter(x => x !== uid) : [...c.team, uid];
@@ -504,7 +518,7 @@ function tacticCard(c) {
       h('div', { class: 'row', style: 'max-width:60%' }, st.members.length
         ? st.members.map(uid => h('span', { class: 'pill ' + (uid === me ? 'orange' : 'blue') }, userName(uid)))
         : h('span', { class: 'pill grey' }, 'никто не назначен'))))
-      : (!t.text ? h('div', { class: 'empty' }, isStaff() ? 'Распределите бойцов по этапам и опишите план' : 'Командир ещё не составил тактику') : null),
+      : (!t.text ? empty(isStaff() ? 'Распределите бойцов по этапам и опишите план' : 'Командир ещё не составил тактику') : null),
     t.updatedAt ? h('div', { class: 'small muted', style: 'margin-top:6px' }, 'Обновлено: ', new Date(t.updatedAt).toLocaleString('ru-RU')) : null);
 }
 function tacticEditor(c) {
@@ -543,14 +557,14 @@ function tacticEditor(c) {
       h('button', { class: 'btn ghost', onclick: () => m.remove() }, 'Отмена'))));
 }
 function strategyCard(c) {
-  const box = h('div', { class: 'chat' }, h('div', { class: 'empty' }, 'Загрузка…'));
+  const box = h('div', { class: 'chat' }, loader());
   let lastCount = -1;
   const load = async () => {
     const { messages } = await api('GET', `/api/competitions/${c.id}/messages`);
     if (messages.length === lastCount) return; lastCount = messages.length;
     const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
     box.innerHTML = '';
-    if (!messages.length) box.append(h('div', { class: 'empty' }, 'Обсуждение пустое — предложите план на соревнование'));
+    if (!messages.length) box.append(empty('Обсуждение пустое — предложите план на соревнование'));
     messages.forEach(msg => {
       const mine = msg.userId === state.user.id;
       const t = new Date(msg.at);
@@ -583,7 +597,7 @@ async function viewHomework() {
     field('Что сделать', h('textarea', { name: 'text' })),
     field('Срок', h('input', { type: 'date', name: 'due' })),
     h('button', { class: 'btn', type: 'submit' }, 'Выдать')));
-  if (!homework.length) { wrap.append(h('div', { class: 'empty' }, 'Заданий пока нет')); return wrap; }
+  if (!homework.length) { wrap.append(empty('Заданий пока нет')); return wrap; }
   homework.forEach(hw => {
     const done = hw.done.includes(me); const overdue = hw.due && hw.due < todayStr();
     wrap.append(h('div', { class: 'card' },
@@ -626,7 +640,7 @@ async function viewPhotos() {
           { name: 'url', label: 'Ссылка', type: 'url', required: true, value: p.url },
           { name: 'date', label: 'Дата', type: 'date', value: p.date }], d => api('PATCH', `/api/photos/${p.id}`, d))) : null,
         isStaff() ? delBtn('Убрать ссылку на альбом?', `/api/photos/${p.id}`) : null)))
-      : h('div', { class: 'empty' }, 'Альбомов пока нет')));
+      : empty('Альбомов пока нет')));
   return wrap;
 }
 
@@ -713,7 +727,7 @@ async function viewSchedule() {
   return h('div', {},
     h('div', { class: 'spread' }, h('h2', {}, 'Расписание'),
       isStaff() ? h('button', { class: 'btn orange sm', onclick: () => trainingForm() }, '+ Занятие') : null),
-    h('div', { class: 'card' }, h('h3', {}, 'Ближайшее'), upcoming.length ? upcoming.map(row) : h('div', { class: 'empty' }, 'Расписание пока пустое')),
+    h('div', { class: 'card' }, h('h3', {}, 'Ближайшее'), upcoming.length ? upcoming.map(row) : empty('Расписание пока пустое')),
     past.length ? h('div', { class: 'card' }, h('h3', {}, 'Прошедшие занятия'), past.map(t => row({ type: 'training', obj: t }))) : null);
 }
 
@@ -730,7 +744,7 @@ async function viewTests() {
   const me = state.user.id;
   const wrap = h('div', {}, h('div', { class: 'spread' }, h('h2', {}, 'Зачёты'),
     isStaff() ? h('button', { class: 'btn orange sm', onclick: () => testForm() }, '+ Зачёт') : null));
-  if (!tests.length) { wrap.append(h('div', { class: 'empty' }, 'Зачётов пока нет')); return wrap; }
+  if (!tests.length) { wrap.append(empty('Зачётов пока нет')); return wrap; }
   if (!isStaff()) {
     const passed = tests.filter(t => (t.results[me] || {}).status === 'pass').length;
     wrap.append(h('div', { class: 'card' }, h('b', {}, `Сдано ${passed} из ${tests.length}`),
@@ -799,9 +813,9 @@ async function viewAdmin() {
         quick('Заветы: зачёт / незачёт', () => go('zavety'), 'btn ghost'),
         nextComp ? quick('Тактика: ' + nextComp.title, () => openCompetition(nextComp.id), 'btn ghost') : null)),
     h('div', { class: 'grid' },
-      h('div', { class: 'card' }, h('div', { class: 'muted small' }, 'Бойцов в отряде'), h('div', { class: 'stat' }, members().length)),
-      h('div', { class: 'card' }, h('div', { class: 'muted small' }, 'Занятий впереди'), h('div', { class: 'stat' }, trainings.filter(t => t.date >= today).length)),
-      h('div', { class: 'card' }, h('div', { class: 'muted small' }, 'Зачётов / заданий'), h('div', { class: 'stat' }, `${tests.length} / ${homework.length}`))),
+      h('div', { class: 'card stat-card c-blue' }, art('lifebuoy', 'stat-art'), h('div', { class: 'muted small' }, 'Бойцов в отряде'), h('div', { class: 'stat' }, members().length)),
+      h('div', { class: 'card stat-card c-green' }, art('calendar', 'stat-art'), h('div', { class: 'muted small' }, 'Занятий впереди'), h('div', { class: 'stat' }, trainings.filter(t => t.date >= today).length)),
+      h('div', { class: 'card stat-card c-violet' }, art('medal', 'stat-art'), h('div', { class: 'muted small' }, 'Зачётов / заданий'), h('div', { class: 'stat' }, `${tests.length} / ${homework.length}`))),
     h('form', { class: 'card', onsubmit: safe(async e => {
         e.preventDefault(); const f = e.target; const d = formData(f);
         const r = await api('POST', '/api/users', { login: d.login, name: d.name, unit: d.unit, password: d.password, consentPaper: f.consentPaper.checked, minor: f.minor.checked });
