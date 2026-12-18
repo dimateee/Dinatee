@@ -26,7 +26,6 @@ function emptyDb() {
   return {
     users: [], sessions: {},
     trainings: [],      // {id,date,title,place,attendance:{userId:'present'|'absent'|'excused'}}
-    zavety: [],         // {id,text,results:{userId:'pass'|'fail'}}
     tests: [],          // зачёты: {id,title,description,date,results:{userId:{status:'pass'|'fail',note}}}
     competitions: [],   // {id,kind,title,date,time,place,description,teamSize,signups,team:[userId],tactic:{text,stages:[{id,name,members,note}]}}
     messages: [],       // {id,compId,userId,text,at}
@@ -223,7 +222,6 @@ function removeUser(uid) {
   db.users = db.users.filter(u => u.id !== uid);
   for (const t of Object.keys(db.sessions)) if (db.sessions[t].userId === uid) delete db.sessions[t];
   db.trainings.forEach(t => delete t.attendance[uid]);
-  db.zavety.forEach(z => delete z.results[uid]);
   db.tests.forEach(t => delete t.results[uid]);
   db.competitions.forEach(c => (c.tactic && c.tactic.stages || []).forEach(st => { st.members = st.members.filter(x => x !== uid); }));
   db.competitions.forEach(c => { delete c.signups[uid]; c.team = c.team.filter(x => x !== uid); });
@@ -301,26 +299,6 @@ route('DELETE', '/api/trainings/:id', { staff: true }, async (req, body, user, p
 });
 
 // Заветы: зачёт / незачёт
-route('GET', '/api/zavety', {}, async () => ({ zavety: db.zavety }));
-route('POST', '/api/zavety', { staff: true }, async (req, body) => {
-  const text = str(body.text, 600); if (!text) fail(400, 'Введите текст завета');
-  const z = { id: id(), text, results: {} }; db.zavety.push(z); return { zavet: z };
-});
-route('PATCH', '/api/zavety/:id', { staff: true }, async (req, body, user, p) => {
-  const z = find(db.zavety, p.id); const text = str(body.text, 600); if (text) z.text = text; return { zavet: z };
-});
-route('PUT', '/api/zavety/:id/result', { staff: true }, async (req, body, user, p) => {
-  const z = find(db.zavety, p.id); const uid = str(body.userId, 40);
-  if (!db.users.some(u => u.id === uid)) fail(400, 'Нет такого бойца');
-  if (body.status === null) delete z.results[uid];
-  else if (['pass', 'fail'].includes(body.status)) z.results[uid] = body.status;
-  else fail(400, 'Неверный статус');
-  return { zavet: z };
-});
-route('DELETE', '/api/zavety/:id', { staff: true }, async (req, body, user, p) => {
-  find(db.zavety, p.id); db.zavety = db.zavety.filter(z => z.id !== p.id); return { ok: true };
-});
-
 // Зачёты (нормативы): зачёт / незачёт с комментарием
 route('GET', '/api/tests', {}, async () => ({ tests: [...db.tests].sort((a, b) => (b.date || '').localeCompare(a.date || '')) }));
 route('POST', '/api/tests', { staff: true }, async (req, body) => {

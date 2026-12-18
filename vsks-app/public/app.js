@@ -105,7 +105,7 @@ function consentText() {
   return h('div', { class: 'consent-text' },
     h('h3', {}, 'Согласие на обработку персональных данных'),
     h('p', {}, `Я, регистрируясь на сайте (в приложении) «${org}», в соответствии с Федеральным законом от 27.07.2006 № 152-ФЗ «О персональных данных» свободно, своей волей и в своём интересе даю согласие оператору — ${org} (далее — Оператор) на обработку моих персональных данных (а в случае регистрации несовершеннолетнего — персональных данных моего ребёнка) на следующих условиях.`),
-    h('p', {}, h('b', {}, '1. Перечень данных: '), 'фамилия и имя; логин; подразделение (класс/звено); сведения о посещении занятий; результаты сдачи заветов (зачёт/незачёт); отметки о выполнении домашних заданий; заявки на участие в соревнованиях и включение в состав команды; сообщения в обсуждениях; идентификатор Telegram (при входе через Telegram).'),
+    h('p', {}, h('b', {}, '1. Перечень данных: '), 'фамилия и имя; логин; подразделение (класс/звено); сведения о посещении занятий; результаты зачётов (зачёт/незачёт); отметки о выполнении домашних заданий; заявки на участие в соревнованиях и включение в состав команды; сообщения в обсуждениях; идентификатор Telegram (при входе через Telegram).'),
     h('p', {}, h('b', {}, '2. Цели обработки: '), 'организация учебно-тренировочного процесса отряда, учёт посещаемости и подготовки, формирование составов команд на соревнования, информирование участников.'),
     h('p', {}, h('b', {}, '3. Действия с данными: '), 'сбор, запись, систематизация, накопление, хранение, уточнение (обновление, изменение), использование, обезличивание, блокирование, удаление, уничтожение. Данные доступны командиру, инструкторам и участникам отряда в объёме, необходимом для целей обработки. Передача третьим лицам не осуществляется, за исключением случаев, предусмотренных законом.'),
     h('p', {}, h('b', {}, '4. Срок действия: '), 'согласие действует до момента его отзыва или до прекращения участия в отряде.'),
@@ -175,7 +175,7 @@ function renderAuth(mode = 'login', error = '', tgName = '') {
       h('h1', {}, 'Кабинет отряда'),
       h('ul', { class: 'auth-features' },
         feature('clock', 'Расписание и посещаемость', 'Когда и где занятия, отметки присутствия'),
-        feature('award', 'Заветы и зачёты', 'Что сдано, что нужно пересдать'),
+        feature('award', 'Зачёты', 'Что сдано, что нужно пересдать'),
         feature('flag', 'Соревнования', 'Сбор состава, тактика по этапам, обсуждение')),
       art('helicopter', 'auth-art')),
     h('section', { class: 'auth-main' },
@@ -206,7 +206,6 @@ const TABS = [
   ['admin', 'Управление', 'admin', '', true],
   ['schedule', 'Расписание', 'clock', 'Подготовка'],
   ['attendance', 'Посещаемость', 'check', 'Подготовка'],
-  ['zavety', 'Заветы', 'shield', 'Подготовка'],
   ['tests', 'Зачёты', 'award', 'Подготовка'],
   ['homework', 'Задание на дом', 'book', 'Подготовка'],
   ['calendar', 'Календарь', 'calendar', 'Соревнования'],
@@ -220,7 +219,6 @@ const PAGE_DESC = {
   admin: 'Быстрые действия, создание аккаунтов бойцам, общая сводка.',
   schedule: 'Ближайшие занятия и мероприятия: дата, время, место, что взять с собой.',
   attendance: () => isStaff() ? 'Выберите занятие и отметьте каждого бойца: был, не был, уважительная причина.' : 'Ваши отметки по каждому занятию.',
-  zavety: () => isStaff() ? 'Тексты заветов и отметка «зачёт / незачёт» по каждому бойцу.' : 'Заветы отряда и ваш результат по каждому.',
   tests: () => isStaff() ? 'Нормативы и практические зачёты: выберите зачёт и отметьте результат.' : 'Ваши результаты по нормативам и комментарии инструктора.',
   homework: () => isStaff() ? 'Выдавайте задания и смотрите, кто выполнил.' : 'Задания от инструкторов. Отметьте выполненные галочкой.',
   calendar: 'Соревнования и занятия на месяц. Нажмите на событие, чтобы открыть.',
@@ -282,13 +280,12 @@ const reload = () => go(state.tab);
 
 // ---------- Главная ----------
 async function viewHome() {
-  const [{ trainings }, { competitions }, { homework }, { zavety }, { tests }] = await Promise.all([
-    api('GET', '/api/trainings'), api('GET', '/api/competitions'), api('GET', '/api/homework'), api('GET', '/api/zavety'), api('GET', '/api/tests')]);
+  const [{ trainings }, { competitions }, { homework }, { tests }] = await Promise.all([
+    api('GET', '/api/trainings'), api('GET', '/api/competitions'), api('GET', '/api/homework'), api('GET', '/api/tests')]);
   const me = state.user.id; const today = todayStr();
   const marked = trainings.filter(t => t.attendance[me]);
   const present = marked.filter(t => t.attendance[me] === 'present').length;
   const pct = marked.length ? Math.round(present / marked.length * 100) : null;
-  const passed = zavety.filter(z => z.results[me] === 'pass').length;
   const testsPassed = tests.filter(t => (t.results[me] || {}).status === 'pass').length;
   const next = competitions.filter(c => c.date >= today);
   const openHw = homework.filter(hw => !hw.done.includes(me) && (!hw.due || hw.due >= today));
@@ -312,7 +309,6 @@ async function viewHome() {
       art('helicopter', 'hero-art')),
     h('div', { class: 'tiles' },
       tile('t-blue', 'check', 'Посещаемость', pct === null ? '—' : pct + '%', `${present} из ${marked.length} занятий`, 'attendance', pct === null ? undefined : pct),
-      tile('t-green', 'shield', 'Заветы', `${passed}/${zavety.length}`, 'сдано', 'zavety', zavety.length ? passed / zavety.length * 100 : 0),
       tile('t-violet', 'award', 'Зачёты', `${testsPassed}/${tests.length}`, 'сдано', 'tests', tests.length ? testsPassed / tests.length * 100 : 0),
       tile('t-orange', 'book', 'Задания', openHw.length, openHw[0] ? 'не выполнено: ' + openHw[0].title : 'всё выполнено', 'homework')),
     h('div', { class: 'grid2' },
@@ -418,56 +414,7 @@ function attPill(s) {
   return h('span', { class: 'pill grey' }, 'Не отмечено');
 }
 
-// ---------- Заветы ----------
-async function viewZavety() {
-  const { zavety } = await api('GET', '/api/zavety');
-  const me = state.user.id;
-  const wrap = h('div', {}, h('h2', {}, 'Заветы отряда'));
-  if (!isStaff()) {
-    const passed = zavety.filter(z => z.results[me] === 'pass').length;
-    wrap.append(h('div', { class: 'card' },
-      h('div', { class: 'spread' }, h('b', {}, `Сдано ${passed} из ${zavety.length}`)),
-      h('div', { class: 'bar', style: 'margin:8px 0 4px' }, h('i', { style: `width:${zavety.length ? passed / zavety.length * 100 : 0}%` })),
-      zavety.length ? zavety.map((z, i) => h('div', { class: 'list-item' },
-        h('div', { style: 'flex:1;min-width:200px' }, h('b', {}, `${i + 1}. `), z.text), zavetPill(z.results[me])))
-        : empty('Заветы ещё не добавлены')));
-    return wrap;
-  }
-  wrap.append(h('form', { class: 'card', onsubmit: safe(async e => {
-      e.preventDefault(); await api('POST', '/api/zavety', formData(e.target)); toast('Завет добавлен'); reload(); }) },
-    field('Новый завет', h('textarea', { name: 'text', required: true, placeholder: 'Текст завета' })),
-    h('button', { class: 'btn', type: 'submit' }, 'Добавить')));
-  if (!zavety.length) return wrap;
-
-  wrap.append(h('div', { class: 'card' },
-    h('h3', {}, 'Тексты заветов'),
-    zavety.map((z, i) => h('div', { class: 'list-item' }, h('div', { style: 'flex:1;min-width:200px' }, h('b', {}, `${i + 1}. `), z.text),
-      h('div', { class: 'row' },
-        h('button', { class: 'btn ghost sm', onclick: safe(async () => {
-          const text = await askText('Изменить текст завета', z.text, true); if (!text) return;
-          await api('PATCH', `/api/zavety/${z.id}`, { text }); reload(); }) }, 'Изменить'),
-        h('button', { class: 'btn danger sm', onclick: safe(async () => {
-          if (!await confirmAction('Удалить завет и все отметки по нему?')) return;
-          await api('DELETE', `/api/zavety/${z.id}`); reload(); }) }, 'Удалить'))))));
-
-  // матрица зачёт / незачёт
-  const cycle = { undefined: 'pass', pass: 'fail', fail: null };
-  wrap.append(h('div', { class: 'card' },
-    h('h3', {}, 'Зачёт / незачёт'),
-    h('p', { class: 'muted small' }, 'Нажимайте на клетку: пусто → З (зачёт) → Н (незачёт) → пусто.'),
-    h('div', { class: 'matrix-wrap' }, h('table', { class: 'matrix' },
-      h('thead', {}, h('tr', {}, h('th', {}, 'Боец'), zavety.map((z, i) => h('th', { title: z.text }, `№${i + 1}`)), h('th', {}, 'Итог'))),
-      h('tbody', {}, members().map(u => {
-        const done = zavety.filter(z => z.results[u.id] === 'pass').length;
-        return h('tr', {}, h('td', {}, u.name),
-          zavety.map(z => { const st = z.results[u.id];
-            return h('td', {}, h('button', { class: 'cell-btn ' + (st || ''), title: z.text, onclick: safe(async () => {
-              await api('PUT', `/api/zavety/${z.id}/result`, { userId: u.id, status: cycle[st] }); reload(); }) }, st === 'pass' ? 'З' : st === 'fail' ? 'Н' : '·')); }),
-          h('td', {}, h('b', {}, `${done}/${zavety.length}`)));
-      }))))));
-  return wrap;
-}
-function zavetPill(s) {
+function resultPill(s) {
   if (s === 'pass') return h('span', { class: 'pill green' }, 'Зачёт');
   if (s === 'fail') return h('span', { class: 'pill red' }, 'Незачёт');
   return h('span', { class: 'pill grey' }, 'Не сдавал');
@@ -845,7 +792,7 @@ async function viewTests() {
           h('div', { style: 'flex:1;min-width:200px' }, h('b', {}, t.title), t.date ? h('span', { class: 'muted small' }, ' · ' + fmtDate(t.date)) : null,
             t.description ? h('div', { class: 'small muted', style: 'white-space:pre-wrap' }, t.description) : null,
             r.note ? h('div', { class: 'small' }, 'Комментарий: ', r.note) : null),
-          zavetPill(r.status)); })));
+          resultPill(r.status)); })));
     return wrap;
   }
   const sel = tests.some(t => t.id === state.openTest) ? state.openTest : tests[0].id;
@@ -901,7 +848,6 @@ async function viewAdmin() {
           { name: 'title', label: 'Тема', required: true }, { name: 'text', label: 'Что сделать', type: 'textarea' },
           { name: 'due', label: 'Срок', type: 'date' }], async d => { await api('POST', '/api/homework', d); toast('Задание выдано'); }), 'btn ghost'),
         quick('Отметить посещаемость', () => go('attendance'), 'btn ghost'),
-        quick('Заветы: зачёт / незачёт', () => go('zavety'), 'btn ghost'),
         nextComp ? quick('Тактика: ' + nextComp.title, () => openCompetition(nextComp.id), 'btn ghost') : null)),
     h('div', { class: 'grid' },
       h('div', { class: 'tile t-blue static' }, h('span', { class: 'tile-ico' }, icon('users')), h('span', { class: 'tile-label' }, 'Бойцов в отряде'), h('span', { class: 'stat' }, members().length)),
@@ -950,10 +896,9 @@ function helpContent(guest) {
         'Забыли пароль — напишите командиру, он выдаст новый. Затем смените его в разделе «Профиль».')),
     sec('home', 'Где что находится', !guest,
       h('ul', { class: 'map' },
-        h('li', {}, icon('home'), h('div', {}, go2('home', 'Главная'), ' — сводка: ваша посещаемость, сданные заветы и зачёты, задания, ближайшие события.')),
+        h('li', {}, icon('home'), h('div', {}, go2('home', 'Главная'), ' — сводка: ваша посещаемость, сданные зачёты, задания, ближайшие события.')),
         h('li', {}, icon('clock'), h('div', {}, go2('schedule', 'Расписание'), ' — когда и где занятия, что взять с собой.')),
         h('li', {}, icon('check'), h('div', {}, go2('attendance', 'Посещаемость'), ' — ваши отметки «был / не был» по каждому занятию.')),
-        h('li', {}, icon('shield'), h('div', {}, go2('zavety', 'Заветы'), ' — заветы отряда и ваш результат: зачёт или незачёт.')),
         h('li', {}, icon('award'), h('div', {}, go2('tests', 'Зачёты'), ' — нормативы (узлы, СЛР, жгут…), результаты и комментарии инструктора.')),
         h('li', {}, icon('book'), h('div', {}, go2('homework', 'Задание на дом'), ' — задания и сроки. Сделали — поставьте галочку «Выполнено».')),
         h('li', {}, icon('calendar'), h('div', {}, go2('calendar', 'Календарь'), ' — все соревнования и занятия на месяц.')),
@@ -970,7 +915,6 @@ function helpContent(guest) {
       h('p', {}, 'Все быстрые действия собраны в разделе ', go2('admin', 'Управление'), '.'),
       steps('Занятие: «Расписание» → «+ Занятие» → дата, время, место, план.',
         'Посещаемость: «Посещаемость» → выберите занятие → у каждого «Был», «Не был» или «Уваж.». Кнопка «Отметить всех неотмеченных» экономит время.',
-        'Заветы: добавьте текст завета, затем в таблице нажимайте на клетку: пусто → З (зачёт) → Н (незачёт).',
         'Зачёты: «+ Зачёт» → выберите зачёт в списке → у каждого «Зачёт» или «Незачёт»; кнопка 💬 — комментарий (время, ошибки).',
         'Соревнование: «Мероприятия» → «+ Соревнование» → после сбора ответов отметьте галочками команду в «Утвердить состав».',
         'Тактика: в карточке соревнования «Составить тактику» → общий план, этапы, нажатием на имя назначьте бойцов.',
@@ -983,7 +927,7 @@ function helpContent(guest) {
 }
 async function viewHelp() { return helpContent(false); }
 
-const VIEWS = { home: viewHome, admin: viewAdmin, schedule: viewSchedule, attendance: viewAttendance, zavety: viewZavety, tests: viewTests,
+const VIEWS = { home: viewHome, admin: viewAdmin, schedule: viewSchedule, attendance: viewAttendance, tests: viewTests,
   calendar: viewCalendar, competitions: viewCompetitions, homework: viewHomework, photos: viewPhotos, squad: viewSquad, profile: viewProfile,
   help: viewHelp };
 

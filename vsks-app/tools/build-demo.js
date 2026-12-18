@@ -44,7 +44,7 @@ function currentUser(req) {
   return s ? db.users.find(u => u.id === s.userId) || null : null;
 }
 
-const DEMO_KEY = 'vsks-demo-db-v1';
+const DEMO_KEY = 'vsks-demo-db-v2';
 function dayStr(offset) { const d = new Date(); d.setDate(d.getDate() + offset);
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function seedDb() {
@@ -66,13 +66,6 @@ function seedDb() {
     { id: 't3', date: dayStr(-2), time: '16:00', title: 'Тренировка в ПСО', place: '205 ПСО', description: 'Работа со спасательным оборудованием', attendance: att(['present', 'excused', 'present', 'present', 'present', 'absent']) },
     { id: 't4', date: dayStr(2), time: '15:30', title: 'СЛР на манекене', place: 'Спортзал', description: 'Взять форму и сменную обувь', attendance: {} },
     { id: 't5', date: dayStr(9), time: '15:30', title: 'Водный этап: броски конца Александрова', place: 'Пруд у школы', description: '', attendance: {} },
-  ];
-  const zres = st => Object.fromEntries(f.map((uid, i) => [uid, st[i % st.length]]).filter(([, v]) => v));
-  const zavety = [
-    { id: 'z1', text: 'Спасатель всегда приходит на помощь — быстро, грамотно и без паники.', results: zres(['pass', 'pass', 'pass', 'fail', 'pass', null]) },
-    { id: 'z2', text: 'Знай и соблюдай технику безопасности — береги себя, чтобы спасать других.', results: zres(['pass', 'pass', 'fail', 'pass', null, 'pass']) },
-    { id: 'z3', text: 'Один за всех и все за одного: отряд не бросает своих.', results: zres(['pass', null, 'pass', 'pass', 'pass', null]) },
-    { id: 'z4', text: 'Постоянно учись и совершенствуй навыки.', results: zres([null, 'pass', null, null, 'fail', 'pass']) },
   ];
   const tres = st => Object.fromEntries(f.map((uid, i) => [uid, st[i % st.length]]).filter(([, v]) => v).map(([k, v]) => [k, { status: v, note: v === 'pass' ? '' : 'Пересдать на следующей неделе' }]));
   const tests = [
@@ -103,7 +96,7 @@ function seedDb() {
     { id: 'h1', title: 'Выучить узлы: булинь и восьмёрка', text: 'Отработать дома по 10 раз каждый, засечь время.', due: dayStr(3), createdAt: now, done: [f[1], f[3]] },
     { id: 'h2', title: 'Повторить алгоритм СЛР', text: 'Посмотреть памятку и рассказать алгоритм на следующем занятии.', due: dayStr(2), createdAt: now, done: [] },
   ];
-  return { users, sessions: {}, trainings, zavety, tests, competitions, messages, homework, photos: ${JSON.stringify(photos)} };
+  return { users, sessions: {}, trainings, tests, competitions, messages, homework, photos: ${JSON.stringify(photos)} };
 }
 let db;
 try { db = JSON.parse(localStorage.getItem(DEMO_KEY)); } catch {}
@@ -182,7 +175,7 @@ const html = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ШСО «Авангард» — демо</title>
-<meta name="claude:search" content="Демо-версия сайта и Telegram-приложения школьного спасательного отряда. Можно войти как командир, инструктор или боец, отмечать посещаемость, ставить зачёт и незачёт, вести расписание, календарь соревнований, сбор состава и тактику по этапам. Яркий интерфейс с иллюстрациями вертолёта и спасательного круга, анимациями и конфетти.">
+<meta name="claude:search" content="Демо-версия сайта и Telegram-приложения школьного спасательного отряда. Можно войти как командир, инструктор или боец, отмечать посещаемость, ставить зачёт и незачёт по нормативам, вести расписание, календарь соревнований, сбор состава и тактику по этапам. Яркий интерфейс с иллюстрациями вертолёта и спасательного круга, анимациями и конфетти.">
 <link rel="icon" href="${logo}">
 <style>
 ${read('public/style.css')}

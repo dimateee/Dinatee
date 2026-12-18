@@ -300,3 +300,4 @@ table.matrix { border-collapse: collapse; width: 100%; font-size: .88rem; }
   .side-brand { padding: 16px 16px 10px; }
 }
 @media (min-width: 901px) and (max-height: 760px) { .nav-item { padding: 5px 10px; } .nav-group { padding: 7px 10px 2px; } }
+@media (max-width: 480px) { .tiles > .tile:last-child:nth-child(odd) { grid-column: 1 / -1; } }
