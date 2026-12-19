@@ -7,8 +7,9 @@
 //
 //   node tools/build-metodichka.js --local <папка>
 //     Файлы копируются на сайт в public/metodichka/files (для небольших подборок).
+//     Подпапки первого уровня — разделы: <папка>/Первая помощь/УМК 2025.pdf → раздел «Первая помощь».
 //
-// Нужен curl; для PDF — pdftotext (poppler-utils).
+// Нужен curl; для PDF — pdftotext (poppler-utils); для сканов в режиме --local — tesseract (tesseract-ocr-rus).
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -50,6 +51,22 @@ function compactText(text) {
     text = parts.filter(p => { const c = (p.match(/[а-яё]/gi) || []).length; return c > 0.4 * (p.match(/\p{L}/gu) || [1]).length; }).join(' ');
   }
   return text.replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT);
+}
+// Сканы и картинки: распознаём текст, если установлен tesseract с русским языком (не больше 30 страниц)
+function ocrText(file, ext) {
+  if (spawnSync('tesseract', ['--version']).status !== 0) return '';
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-'));
+  try {
+    let images = [file];
+    if (ext === '.pdf') {
+      if (spawnSync('pdftoppm', ['-r', '200', '-l', '30', '-png', file, path.join(tmp, 'p')], { timeout: 300000 }).status !== 0) return '';
+      images = fs.readdirSync(tmp).filter(f => f.endsWith('.png')).sort().map(f => path.join(tmp, f));
+    }
+    return images.map(img => {
+      const r = spawnSync('tesseract', [img, '-', '-l', 'rus+eng'], { encoding: 'utf8', timeout: 180000, maxBuffer: 16 << 20 });
+      return r.status === 0 ? r.stdout : '';
+    }).join(' ');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 function pdfPages(file) {
   const r = spawnSync('pdfinfo', [file], { encoding: 'utf8', timeout: 20000 });
@@ -156,8 +173,11 @@ function fromLocal(src) {
     const safe = tidy(path.basename(rel, ext)).replace(/[\\/:*?"<>|#%&{}$!'@+`=]+/g, '').slice(0, 80) || id;
     fs.mkdirSync(path.join(filesDir, id), { recursive: true });
     fs.copyFileSync(file, path.join(filesDir, id, safe + ext));
-    const { folder, sub } = placeOf(rel);
-    const text = TEXT_EXT.has(ext) ? compactText(extractText(file)) : '';
+    // раздел — первая папка, подпапки — подпись; файлы без папки — в раздел «Материалы»
+    const dirs = rel.split('/').slice(0, -1).map(stripNum);
+    const folder = dirs[0] || 'Материалы', sub = dirs.slice(1).join(' / ');
+    let text = TEXT_EXT.has(ext) ? compactText(extractText(file)) : '';
+    if (!text && (ext === '.pdf' || IMAGE_EXT.has(ext))) text = compactText(ocrText(file, ext));
     items.push({ id: 'b-' + id, title: tidy(path.basename(rel, ext)), folder, sub, ext: ext.slice(1),
       size: fs.statSync(file).size, pages: ext === '.pdf' ? pdfPages(file) : 0,
       href: `/metodichka/files/${id}/${encodeURIComponent(safe + ext)}`, text });

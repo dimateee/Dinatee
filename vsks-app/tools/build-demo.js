@@ -19,7 +19,10 @@ const schedule = seed.schedule || [];
 // каталог методички: в демо текст файлов урезан, чтобы страница оставалась лёгкой
 let metod = { items: [] };
 try { metod = JSON.parse(read('public/metodichka/index.json')); } catch {}
-metod.items = (metod.items || []).map(m => ({ ...m, text: (m.text || '').slice(0, 4000) }));
+// файлов методички в демо нет — ссылки ведут на исходную папку на Яндекс Диске
+const DEMO_FILES_URL = 'https://disk.yandex.ru/d/lKiNAMUhz09aUw';
+metod.items = (metod.items || []).map(m => ({ ...m, text: (m.text || '').slice(0, 4000),
+  href: /^\/metodichka\//.test(m.href || '') ? DEMO_FILES_URL : m.href }));
 const logoFile = fs.existsSync(path.join(__dirname, 'logo-small.jpg')) ? path.join(__dirname, 'logo-small.jpg') : path.join(root, 'public/logo.jpg');
 const logo = 'data:image/jpeg;base64,' + fs.readFileSync(logoFile).toString('base64');
 
