@@ -1,0 +1,9 @@
+{
+  "name": "vsks-avangard-netlify",
+  "private": true,
+  "type": "module",
+  "description": "ШСО «Авангард» — версия для Netlify (собрано tools/build-netlify.js)",
+  "dependencies": {
+    "@netlify/blobs": "^11.0.0"
+  }
+}
