@@ -28,7 +28,7 @@ type W = { w: string; s: number; e: number; c?: string };
 const WORDS = (data as { words: W[] }).words.filter((w) => w.w !== "—");
 
 /* ---------- общие слои ---------- */
-const Snow: React.FC<{ frame: number; n: number; seed: string; size?: number; op?: number }> = ({ frame, n, seed, size = 1, op = 1 }) => (
+export const Snow: React.FC<{ frame: number; n: number; seed: string; size?: number; op?: number }> = ({ frame, n, seed, size = 1, op = 1 }) => (
   <svg viewBox="0 0 1920 1080" width={1920} height={1080} style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: op }}>
     {Array.from({ length: n }, (_, i) => {
       const sp = 1.2 + random(`${seed}v${i}`) * 2.4, r = (1.6 + random(`${seed}r${i}`) * 3.6) * size;
@@ -37,16 +37,16 @@ const Snow: React.FC<{ frame: number; n: number; seed: string; size?: number; op
     })}
   </svg>
 );
-const Star4: React.FC<{ x: number; y: number; s: number; c?: string; o?: number; rot?: number }> = ({ x, y, s, c = "#FFF6C8", o = 1, rot = 0 }) => (
+export const Star4: React.FC<{ x: number; y: number; s: number; c?: string; o?: number; rot?: number }> = ({ x, y, s, c = "#FFF6C8", o = 1, rot = 0 }) => (
   <path transform={`translate(${x} ${y}) rotate(${rot}) scale(${s})`} d="M0 -20 C2 -6 6 -2 20 0 C6 2 2 6 0 20 C-2 6 -6 2 -20 0 C-6 -2 -2 -6 0 -20 Z" fill={c} opacity={o} />
 );
-const Glass: React.FC<{ style: React.CSSProperties; children?: React.ReactNode; glow?: string }> = ({ style, children, glow }) => (
+export const Glass: React.FC<{ style: React.CSSProperties; children?: React.ReactNode; glow?: string }> = ({ style, children, glow }) => (
   <div style={{ position: "absolute", borderRadius: 28, background: "linear-gradient(160deg, rgba(24,40,88,0.97) 0%, rgba(10,18,44,0.97) 100%)",
     border: "2px solid rgba(255,255,255,0.14)", boxShadow: `0 18px 50px rgba(0,0,0,0.45)${glow ? `, 0 0 0 3px ${glow}, 0 0 40px ${glow}` : ""}`, ...style }}>{children}</div>
 );
 
 /* ---------- иконки ---------- */
-const TreeIcon: React.FC<{ fire?: number; lights?: number; frame: number; flames?: number }> = ({ fire = 0, lights = 1, frame, flames = 0 }) => (
+export const TreeIcon: React.FC<{ fire?: number; lights?: number; frame: number; flames?: number }> = ({ fire = 0, lights = 1, frame, flames = 0 }) => (
   <g>
     <rect x={-12} y={78} width={24} height={30} rx={4} fill="#7A4A26" />
     {[[-95, 88, 40], [-78, 40, 0], [-60, -8, -42]].map(([w, yb, yt], i) => (
@@ -67,7 +67,7 @@ const TreeIcon: React.FC<{ fire?: number; lights?: number; frame: number; flames
     {fire > 0 && <path transform={`translate(70 70) scale(${fire * (1 + 0.1 * Math.sin(frame / 2))})`} d="M0 26 C-34 20 -32 -14 -10 -38 C-10 -18 6 -20 4 -52 C34 -30 40 6 0 26 Z" fill="url(#flame)" />}
   </g>
 );
-const IconDefs: React.FC = () => (
+export const IconDefs: React.FC = () => (
   <defs>
     <linearGradient id="tg0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#2FBF6B" /><stop offset="1" stopColor="#127A42" /></linearGradient>
     <linearGradient id="tg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#38CC74" /><stop offset="1" stopColor="#168A4A" /></linearGradient>
@@ -77,7 +77,7 @@ const IconDefs: React.FC = () => (
     <linearGradient id="brick" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#C8643C" /><stop offset="1" stopColor="#8A3A20" /></linearGradient>
   </defs>
 );
-const Flame: React.FC<{ x: number; y: number; s: number; frame: number; seed?: number }> = ({ x, y, s, frame, seed = 0 }) => (
+export const Flame: React.FC<{ x: number; y: number; s: number; frame: number; seed?: number }> = ({ x, y, s, frame, seed = 0 }) => (
   <path transform={`translate(${x} ${y}) scale(${s * (1 + 0.1 * Math.sin(frame / 2 + seed))}, ${s * (1 + 0.14 * Math.sin(frame / 1.6 + seed))})`} d="M0 26 C-34 20 -32 -14 -10 -38 C-10 -18 6 -20 4 -52 C34 -30 40 6 0 26 Z" fill="url(#flame)" />
 );
 const Radiator: React.FC = () => (
@@ -112,7 +112,7 @@ const Door: React.FC<{ open: number }> = ({ open }) => (
     <path d={`M -56 -90 L ${-56 + 112 * (1 - open * 0.7)} ${-90 + open * 12} L ${-56 + 112 * (1 - open * 0.7)} ${90 - open * 12} L -56 90 Z`} fill="#9A6A40" stroke="#6A4628" strokeWidth={3} />
     <rect x={-48} y={-132} width={96} height={30} rx={5} fill={GREEN} /><text x={0} y={-110} textAnchor="middle" fontFamily={OSW} fontWeight={700} fontSize={22} fill="#FFFFFF">ВЫХОД</text></g>
 );
-const Runner: React.FC<{ frame: number }> = ({ frame }) => {
+export const Runner: React.FC<{ frame: number }> = ({ frame }) => {
   const p = Math.sin(frame / 2.5);
   return (<g stroke="#FFFFFF" strokeWidth={9} strokeLinecap="round" fill="none">
     <circle cx={6} cy={-58} r={12} fill="#FFFFFF" stroke="none" />
@@ -121,11 +121,11 @@ const Runner: React.FC<{ frame: number }> = ({ frame }) => {
     <line x1={-6} y1={4} x2={18 * p} y2={40} /><line x1={-6} y1={4} x2={-18 * p} y2={40} />
   </g>);
 };
-const Slash: React.FC<{ k: number; r?: number }> = ({ k, r = 92 }) => k <= 0 ? null : (
+export const Slash: React.FC<{ k: number; r?: number }> = ({ k, r = 92 }) => k <= 0 ? null : (
   <g opacity={cl(k * 3)}><circle r={r} fill="none" stroke={RED} strokeWidth={12} strokeDasharray={`${Math.PI * 2 * r * ease(k)} 9999`} transform="rotate(-90)" />
     <line x1={-r * 0.7} y1={-r * 0.7} x2={-r * 0.7 + r * 1.4 * ease((k - 0.3) / 0.7)} y2={-r * 0.7 + r * 1.4 * ease((k - 0.3) / 0.7)} stroke={RED} strokeWidth={12} strokeLinecap="round" /></g>
 );
-const Check: React.FC<{ k: number; r?: number }> = ({ k, r = 40 }) => (
+export const Check: React.FC<{ k: number; r?: number }> = ({ k, r = 40 }) => (
   <g transform={`scale(${spring(k)})`}><circle r={r} fill={GREEN} /><path d={`M ${-r * 0.45} 0 L ${-r * 0.1} ${r * 0.35} L ${r * 0.5} ${-r * 0.35}`} stroke="#FFFFFF" strokeWidth={r * 0.2} fill="none" strokeLinecap="round" strokeLinejoin="round" /></g>
 );
 
