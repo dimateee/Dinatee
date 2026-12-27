@@ -6,7 +6,8 @@ import data from "./kira_timeline.json";
 
 /*
  * Новогоднее милое видео для Киры (личное, не для канала). Фото/видео — в public/kira/ (gitignore, в репозиторий не кладём).
- * Музыка — песня владельца «МАЯК X — Украсть тебя» (public/audio/kira_song.mp3, не в репозитории), 123 BPM;
+ * Музыка — из kira_timeline.json (`audio`): сейчас «Баста — Сансара» (public/audio/kira_sansara.mp3, не в репозитории);
+ * раскладку строит tools/kira_timeline.py (пресеты ukrast / sansara). Раньше — «МАЯК X — Украсть тебя», 123 BPM;
  * смены кадров стоят на битах (kira_timeline.json, собран librosa). Старая своя мелодия: tools/xmas_music.py.
  */
 const FPS = 30;
@@ -14,6 +15,7 @@ type Slot = { sec: string; kind: "title" | "single" | "full" | "pile"; label: st
 const SLOTS = data.items as Slot[];
 const END = data.end, TOTAL = data.total, BEATS = data.beats as number[];
 export const KIRA_FRAMES = Math.round(TOTAL * FPS);
+const FAV = [35, 69, 33, 41, 21, 9, 40, 56, 57, 71, 23, 65];
 
 const sm = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
 const spring = (x: number) => { const c = Math.min(1, Math.max(0, x)); return 1 - Math.exp(-6 * c) * Math.cos(9 * c); };
@@ -166,9 +168,9 @@ export const Kira: React.FC = () => {
           <span style={{ fontSize: 150 }}>{n}</span><span style={{ fontSize: 80 }}> {n % 10 === 1 && n % 100 !== 11 ? "день" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "дня" : "дней"} вместе</span></div>;
       })()}
       {t >= END && (<>
-        {[35, 69, 33, 41, 21, 9].map((n, i) => {
+        {Array.from({ length: Math.ceil((TOTAL - END) / 2.4) }, (_, i) => FAV[i % FAV.length]).map((n, i) => {
           const t0 = END + 1.0 + i * 2.4, o = sm((t - t0) / 0.8) * (1 - sm((t - t0 - 2.4) / 0.8));
-          return o > 0 && <Img key={n} src={staticFile(`kira/p${n}.jpg`)} style={{ position: "absolute", inset: 0, width: 1080, height: 1920, objectFit: "cover", opacity: o,
+          return o > 0 && <Img key={i} src={staticFile(`kira/p${n}.jpg`)} style={{ position: "absolute", inset: 0, width: 1080, height: 1920, objectFit: "cover", opacity: o,
             transform: `scale(${1.05 + 0.05 * (t - t0) / 3.2})` }} />;
         })}
         <AbsoluteFill style={{ background: `rgba(7,11,28,${0.8 * sm((t - END) / 0.6) - 0.15 * sm((t - END - 1.0) / 1.0)})` }} />
@@ -180,7 +182,7 @@ export const Kira: React.FC = () => {
       </>)}
       <Snow frame={frame} />
       <AbsoluteFill style={{ background: "#000", opacity: 1 - sm(t / 0.8) + sm((t - (TOTAL - 2.0)) / 1.8), pointerEvents: "none" }} />
-      <Audio src={staticFile("audio/kira_song.mp3")} />
+      <Audio src={staticFile((data as { audio?: string }).audio ?? "audio/kira_song.mp3")} volume={(f) => 1 - sm((f / FPS - (TOTAL - 9)) / 8)} />
     </AbsoluteFill>
   );
 };
