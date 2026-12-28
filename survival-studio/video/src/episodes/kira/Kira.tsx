@@ -3,6 +3,7 @@ import { AbsoluteFill, Audio, Img, OffthreadVideo, random, Sequence, staticFile,
 import { useFonts } from "../../useFonts";
 
 import data from "./kira_timeline.json";
+import story from "./kira_story.json";
 
 /*
  * Новогоднее милое видео для Киры (личное, не для канала). Фото/видео — в public/kira/ (gitignore, в репозиторий не кладём).
@@ -12,9 +13,9 @@ import data from "./kira_timeline.json";
  */
 const FPS = 30;
 type Slot = { sec: string; kind: "title" | "single" | "full" | "pile"; label: string; src: string; video: boolean; land: boolean; note: string | null; t0: number; t1: number; idx: number };
-const SLOTS = data.items as Slot[];
-const END = data.end, TOTAL = data.total, BEATS = data.beats as number[];
-export const KIRA_FRAMES = Math.round(TOTAL * FPS);
+type TL = { items: unknown[]; end: number; total: number; beats: number[]; audio?: string; audioStart?: number; fade?: number };
+export const KIRA_FRAMES = Math.round(data.total * FPS);
+export const KIRA_STORY_FRAMES = Math.round(story.total * FPS);
 const FAV = [35, 69, 33, 41, 21, 9, 40, 56, 57, 71, 23, 65];
 
 const sm = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
@@ -98,7 +99,7 @@ const Label: React.FC<{ text: React.ReactNode; k: number; top?: number; size?: n
   <div style={{ position: "absolute", left: 40, right: 40, top, textAlign: "center", fontFamily: HAND, fontWeight: 700, fontSize: size, lineHeight: 1.0, color: "#FFFFFF",
     opacity: Math.min(1, k), transform: `translateY(${(1 - sm(k)) * 30}px)`, textShadow: "0 0 24px rgba(255,180,200,.8), 0 4px 0 rgba(0,0,0,.35)" }}>{text}</div>
 );
-const Fireworks: React.FC<{ t: number }> = ({ t }) => (
+const Fireworks: React.FC<{ t: number; END: number; TOTAL: number }> = ({ t, END, TOTAL }) => (
   <svg viewBox="0 0 1080 1920" width={1080} height={1920} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
     {Array.from({ length: Math.ceil((TOTAL - END) / 0.7) }, (_, j) => {
       const t0 = END + j * 0.7, cx = 180 + random(`fx${j}`) * 720, cy = 300 + random(`fy${j}`) * 1100, c = ["#FFD24A", "#FF7AA0", "#8AE0FF", "#FFFFFF", "#C8A0FF"][j % 5];
@@ -111,7 +112,9 @@ const Fireworks: React.FC<{ t: number }> = ({ t }) => (
     })}
   </svg>
 );
-export const Kira: React.FC = () => {
+export const KiraStory: React.FC = () => <Kira tl={story as TL} />;
+export const Kira: React.FC<{ tl?: TL }> = ({ tl = data as TL }) => {
+  const SLOTS = tl.items as Slot[], END = tl.end, TOTAL = tl.total, BEATS = tl.beats, FADE = tl.fade ?? 8;
   useFonts();
   const frame = useCurrentFrame();
   const t = frame / FPS;
@@ -174,7 +177,7 @@ export const Kira: React.FC = () => {
             transform: `scale(${1.05 + 0.05 * (t - t0) / 3.2})` }} />;
         })}
         <AbsoluteFill style={{ background: `rgba(7,11,28,${0.8 * sm((t - END) / 0.6) - 0.15 * sm((t - END - 1.0) / 1.0)})` }} />
-        <Fireworks t={t} />
+        <Fireworks t={t} END={END} TOTAL={TOTAL} />
         <Label text="С Новым годом," k={(t - END) / 0.6} top={640} size={130} />
         <Label text={<>Кира <span style={{ color: "#FF4A6A", textShadow: "0 0 30px rgba(255,60,100,.9)" }}>♥</span></>} k={(t - END - 0.4) / 0.6} top={790} size={190} />
         <Label text="ты — мой самый лучший подарок" k={(t - END - 1.3) / 0.7} top={1080} size={84} />
@@ -182,7 +185,7 @@ export const Kira: React.FC = () => {
       </>)}
       <Snow frame={frame} />
       <AbsoluteFill style={{ background: "#000", opacity: 1 - sm(t / 0.8) + sm((t - (TOTAL - 2.0)) / 1.8), pointerEvents: "none" }} />
-      <Audio src={staticFile((data as { audio?: string }).audio ?? "audio/kira_song.mp3")} volume={(f) => 1 - sm((f / FPS - (TOTAL - 9)) / 8)} />
+      <Audio src={staticFile(tl.audio ?? "audio/kira_song.mp3")} trimBefore={Math.round((tl.audioStart ?? 0) * FPS)} volume={(f) => 1 - sm((f / FPS - (TOTAL - FADE - 1)) / FADE)} />
     </AbsoluteFill>
   );
 };
