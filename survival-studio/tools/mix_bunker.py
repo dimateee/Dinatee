@@ -33,6 +33,8 @@ CFG = {
     "svet-4": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
     "svet-3": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
     "zom-1": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
+    "podval-2b": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
+    "db-3": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
     "db-2": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
     "db-1": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
     "cam-1": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
@@ -63,7 +65,7 @@ if EP == "podval-3":
     t30 = _t3("тридцать"); CFG.update(end=_w[-1]["end"], beat=(0, 0), tick=(t30, _t3("пленка") + 0.6), radio=(0, 0),
         mood=[(0.0, "calm"), (t30, "run"), (_t3("правило", 3), "shelter"), (_t3("стука"), "dread"), (_t3("белая"), "shelter"), (_t3("идем"), "end")],
         sfx=[(_t3("открыта"), "creak"), (_t3("скотч"), "tape"), (_t3("стука") - 0.5, "knock")])
-if EP.startswith("svet-") or EP.startswith("cam-") or EP.startswith("db-") or EP.startswith("zom-"):
+if EP.startswith("svet-") or EP.startswith("cam-") or EP.startswith("db-") or EP.startswith("zom-") or EP == "podval-2b":
     _w = json.load(open(os.path.join(ROOT, "episodes", EP, "words.json")))["words"]
     _n = lambda s: s.lower().replace("ё", "е").strip(".,:;!?—«»\" ")
     def _ts(word, k=1):
@@ -73,6 +75,22 @@ if EP.startswith("svet-") or EP.startswith("cam-") or EP.startswith("db-") or EP
                 c += 1
                 if c == k: return x["start"]
         raise KeyError(word)
+if EP == "podval-2b":  # ветка «Впускаем»: стук, засов, гости, удар, свист Сони
+    z = _ts("ноль")
+    CFG.update(end=_w[-1]["end"], beat=(_ts("две"), z - 0.4), tick=(0.3, z - 0.4), radio=(_ts("оставайтесь") - 1.2, _ts("оставайтесь") + 2.0),
+        mood=[(0.0, "alarm"), (_ts("засов"), "run"), (z - 0.4, "silence"), (z, "dread"), (_ts("правило"), "shelter"), (_ts("ночь"), "dread"), (_ts("идешь"), "end")],
+        sfx=[(0.0, "siren"), (0.1, "knock"), (_ts("засов") + 0.2, "creak"), (_ts("дверь") + 0.1, "steps:1.6"), (_ts("засов", 2) + 0.2, "door"),
+             (z, "boom"), (z + 0.15, "rumble"), (_ts("включаем"), "click"), (_ts("соня", 2) + 0.3, "inhale"), (_ts("соня", 2) + 1.3, "inhale"), (_ts("приступ"), "inhale")])
+if EP == "db-3":  # «Вентиль»: струя, шаги твари, визг, замирание, капли в ткань, кашель
+    end = _w[-1]["end"]
+    t2 = _ts("поворот", 2)
+    CFG.update(end=end, beat=(_ts("шаг"), end), tick=(0, 0), radio=(0, 0),
+        mood=[(0.0, "dread"), (_ts("я"), "silence"), (_ts("правило", 2), "dread"), (_ts("она", 3), "silence"), (_ts("правило", 4), "dread"),
+              (_ts("тишина"), "silence"), (_ts("была"), "dread"), (_ts("что"), "end")],
+        sfx=[(0.0, "boom"), (0.05, "clicks"), (0.2, f"stream:{t2 + 0.6:.1f}"), (_ts("тварь", 2), "clicks"), (_ts("паркет") + 0.3, "creak"),
+             (_ts("визжит") + 0.2, "whine:1.0"), (_ts("ее"), "steps:1.6"), (_ts("шаг") - 0.1, "steps:0.8"), (_ts("шаг", 2) - 0.1, "steps:0.8"),
+             (_ts("струя", 2), f"drip:{_ts('капля', 2) - _ts('струя', 2):.1f}:1.0:1.2"), (_ts("она", 3), "clicks"), (_ts("кашель"), "cough_m"),
+             (_ts("поднимаются"), "inhale"), (_ts("а"), "clicks"), (_ts("а") + 0.6, "growl")])
 if EP == "zom-1":
     end = _w[-1]["end"]
     CFG.update(end=end, beat=(_ts("была"), end), tick=(0, 0), radio=(0, 0),

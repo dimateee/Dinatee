@@ -87,6 +87,14 @@ export const MOVERS: Mover[] = [
   { key: "twinB", look: "twinB", kind: "hero", target: 1570, faceEnd: -1, speed: 600, scale: S * KID, run: true, kid: true, seed: 7 },
   { key: "petrova", look: "petrova", kind: "hero", target: 1640, faceEnd: -1, speed: 600, scale: S, run: true, seed: 5 },
 ];
+/* Гости серии 2 (ветка «Впускаем»): тётя Света с пятого и её дети. В ALL_IN не входят. */
+export const GUESTS: Mover[] = [
+  { key: "sonya", look: "kidB", kind: "hero", target: 700, faceEnd: 1, speed: 420, scale: S * KID, kid: true, seed: 12 },
+  { key: "sveta", look: "guest", kind: "hero", target: 775, faceEnd: 1, speed: 420, scale: S, seed: 11 },
+  { key: "misha", look: "kidA", kind: "hero", target: 1085, faceEnd: -1, speed: 420, scale: S * KID, kid: true, seed: 13 },
+];
+/** Момент входа t0, при котором гость в момент tIn стоит на ступеньке x0 (продолжение кадра «гости на лестнице»). */
+export const guestEntry = (tIn: number, x0: number, speed = 420) => tIn - ((STAIR_TOP.x - x0) / (STAIR_TOP.x - STAIR_BOT.x)) * SEG_A / speed;
 /** Все уже на местах (для обложек). */
 export const ALL_IN: Record<string, number> = Object.fromEntries(MOVERS.map((m) => [m.key, -100]));
 
@@ -193,6 +201,7 @@ export type PodvalState = {
   pipeSealed?: number; pipeKnock?: number; note?: number; sheet?: number;
   vityaFace?: 1 | -1; vityaArm?: { sh: number; el: number; wr: number }; capOff?: number; capInHand?: boolean; tape1?: number; tape2?: number;
   ragInHand?: number; ragBag?: number; bottleInHand?: boolean; wash?: number; noteToHand?: number;
+  sonyaWheeze?: number; svetaBag?: number;
 };
 
 export const PodvalWorld: React.FC<{ frame: number; cam: Cam; st: PodvalState; entries?: Record<string, number> }> = ({ frame, cam, st, entries = ALL_IN }) => {
@@ -380,7 +389,7 @@ export const PodvalWorld: React.FC<{ frame: number; cam: Cam; st: PodvalState; e
           })}
         </g>
         {/* жильцы: вбегают по лестнице в подвал и встают на свои места */}
-        {MOVERS.map((m) => {
+        {[...MOVERS, ...GUESTS].map((m) => {
           const t0 = entries[m.key];
           if (t0 === undefined || frame / 30 < t0) return null;
           const p0 = moverAt(frame / 30 - t0, m.speed, m.target);
@@ -403,6 +412,10 @@ export const PodvalWorld: React.FC<{ frame: number; cam: Cam; st: PodvalState; e
               </g>);
           }
           const base = m.key === "zina" ? zina : m.key === "vitya" ? vitya : m.key === "artyom" ? artyom
+            : m.key === "sonya" && s(st.sonyaWheeze) > 0 ? idle(frame, m.seed, { torso: 6 + Math.sin(frame / 5) * 3 * s(st.sonyaWheeze), head: 8, armL: { sh: -40, el: -100, wr: 0 },
+                expr: { brow: 1, browTilt: 1, mouth: "o", blink: frame % 70 < 3 ? 1 : 0 } })
+            : m.key === "sveta" && s(st.svetaBag) > 0 ? idle(frame, m.seed, { torso: 24, head: 20, armL: { sh: -20 + Math.sin(frame / 4) * 12, el: -40, wr: 0 }, armR: { sh: -10 + Math.cos(frame / 5) * 10, el: -30, wr: 0 },
+                expr: { brow: 1, browTilt: 1, mouth: s(st.svetaBag) > 1 ? "o" : "flat", blink: 0 } })
             : idle(frame, m.seed, m.kid ? { expr: { brow: 0.4, browTilt: 0, mouth: "o", blink: (frame + m.seed * 31) % 80 < 3 ? 1 : 0 } } : {});
           const pose: HeroPose = p.moving
             ? { ...heroGait(frame + m.seed * 5, m.run ? RUN : WALK, { expr: { brow: 0.3, browTilt: 0.6, mouth: m.kid ? "o" : "flat", blink: 0 } }), x: 0,

@@ -21,12 +21,14 @@ import { Podval1, PODVAL1_FRAMES } from "./episodes/podval/Podval1";
 import { PodvalCover } from "./episodes/podval/PodvalCover";
 import { Podval2, PODVAL2_FRAMES } from "./episodes/podval/Podval2";
 import { Podval3, PODVAL3_FRAMES } from "./episodes/podval/Podval3";
+import { Podval2b, PODVAL2B_FRAMES } from "./episodes/podval/Podval2b";
 import { Svet1, SVET1_FRAMES } from "./episodes/svet/Svet1";
 import { Svet2, SVET2_FRAMES } from "./episodes/svet/Svet2";
 import { Svet3, SVET3_FRAMES } from "./episodes/svet/Svet3";
 import { Svet4, SVET4_FRAMES } from "./episodes/svet/Svet4";
 import { Db1, DB1_FRAMES } from "./episodes/db/Db1";
 import { Db2, DB2_FRAMES } from "./episodes/db/Db2";
+import { Db3, DB3_FRAMES } from "./episodes/db/Db3";
 import { Db2Cover } from "./episodes/db/DbCover";
 import { Bee1, BEE1_FRAMES } from "./episodes/bee/Bee1";
 import { Zom1, ZOM1_FRAMES } from "./episodes/zom/Zom1";
@@ -94,6 +96,8 @@ export const RemotionRoot: React.FC = () => {
       <Composition id="Db2Cover" component={Db2Cover} durationInFrames={1} fps={30} width={1080} height={1920} />
       <Composition id="Db2CoverTT" component={Db2Cover} defaultProps={{ tiktok: true }} durationInFrames={1} fps={30} width={1080} height={1920} />
       <Composition id="Db2Thumb" component={Db2Cover} defaultProps={{ wide: true }} durationInFrames={1} fps={30} width={1280} height={720} />
+      <Composition id="Db3" component={Db3} defaultProps={{ withAudio: false }} durationInFrames={DB3_FRAMES} fps={30} width={1080} height={1920} />
+      <Composition id="Podval2b" component={Podval2b} defaultProps={{ withAudio: false }} durationInFrames={PODVAL2B_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="Db2" component={Db2} defaultProps={{ withAudio: false }} durationInFrames={DB2_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="Db1" component={Db1} defaultProps={{ withAudio: false }} durationInFrames={DB1_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="Svet4" component={Svet4} defaultProps={{ withAudio: false }} durationInFrames={SVET4_FRAMES} fps={30} width={1080} height={1920} />
