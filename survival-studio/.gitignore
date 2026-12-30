@@ -38,3 +38,7 @@ video/public/elka/
 video/src/episodes/elka/elka_data.json
 video/public/zima/
 video/src/episodes/zima/zima_data.json
+
+# Хантавирус: клипы и кадры 3D
+video/public/hanta/
+episodes/hanta-1/whisper_raw.json

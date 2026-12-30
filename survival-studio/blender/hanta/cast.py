@@ -77,6 +77,16 @@ def mouse_run(m, pts, f0, speed=1.1, gait=5.2, f1=None, hop=.007):
         return P[-1].copy()
     def sm(d): return (at(d-.03)+at(d-.015)+at(d)+at(d+.015)+at(d+.03))/5
     sd = m['seed']; n = int(L[-1]/speed*FPS)+1; sc = m.scale[0]; py = None
+    if 'gaitpen' not in _cache:
+        A = m.animation_data.action if m.animation_data else None; tb = []; me_ = next(o for o in S().collection.objects if o.type == 'MESH' and o.find_armature() == m)
+        if A: m.animation_data.action = None
+        for i in range(24):
+            ph = 2*math.pi*i/24; s, c = math.sin(ph), math.cos(ph)
+            for b, a in dict(hips=7*c, chest=-11*c, head=6*c, FL=46*s, FR=46*math.sin(ph-.5), HL=-50*s, HR=-50*math.sin(ph-.4)).items(): m.pose.bones[b].rotation_euler = (0, math.radians(a), 0)
+            bpy.context.view_layer.update(); e = me_.evaluated_get(bpy.context.evaluated_depsgraph_get()); mm = m.matrix_world.inverted()@e.matrix_world; q = e.to_mesh(); a = np.zeros(len(q.vertices)*3, 'f'); q.vertices.foreach_get('co', a); M_ = np.array(mm); tb.append(float((a.reshape(-1,3)@M_[:3,:3].T+M_[:3,3])[:,2].min())); e.to_mesh_clear()
+        _cache['gaitpen'] = tb
+        if A: m.animation_data.action = A
+    pen = _cache['gaitpen']
     for k in range(n+1):
         f = f0+k
         if f1 and f > f1: break
@@ -85,7 +95,7 @@ def mouse_run(m, pts, f0, speed=1.1, gait=5.2, f1=None, hop=.007):
             while ya-py > math.pi: ya -= 2*math.pi
             while ya-py < -math.pi: ya += 2*math.pi
         turn = 0 if py is None else math.degrees(ya-py); py = ya
-        ph = 2*math.pi*(k/FPS*gait+sd); m.location = p+Vector((0,0,hop*sc*max(0, math.sin(ph)))); m.rotation_euler[2] = ya; m.keyframe_insert('location', frame=f); m.keyframe_insert('rotation_euler', frame=f)
+        ph = 2*math.pi*(k/FPS*gait+sd); u_ = (ph/(2*math.pi)%1)*24; i_ = int(u_); pz = lerp(pen[i_%24], pen[(i_+1)%24], u_-i_); m.location = p+Vector((0,0,hop*sc*max(0, math.sin(ph))*.6-pz*sc)); m.rotation_euler[2] = ya; m.keyframe_insert('location', frame=f); m.keyframe_insert('rotation_euler', frame=f)
         s = math.sin(ph); c = math.cos(ph)
         mkey(m, f, hips=(7*c, 0, 0), chest=(-11*c, max(-20, min(20, turn*.8)), 0), head=(6*c, max(-15, min(15, turn)), 0), FL=(46*s, 0, 0), FR=(46*math.sin(ph-.5), 0, 0), HL=(-50*s, 0, 0), HR=(-50*math.sin(ph-.4), 0, 0))
         for i in range(6): mkey(m, f, **{f't{i}': (3+4*math.sin(ph-i*.6), 7*math.sin(ph*.5-i*.8), 0)})
@@ -283,10 +293,14 @@ def drive(c, f0, f1, y0, v, x=0, bump=.008):
     for f in range(f0-1, f1+2):
         t = (f-f0)/FPS; r.location = (x+.02*noise.noise(Vector((t*.7,1,0))), y0+v*t, bump*noise.noise(Vector((t*9,0,0)))); r.rotation_euler = (.004*noise.noise(Vector((t*5,3,0))), .006*noise.noise(Vector((t*4,7,0))), r.rotation_euler[2]); r.keyframe_insert('location', frame=f); r.keyframe_insert('rotation_euler', frame=f)
         for w in c['wheels']: w.rotation_euler[0] = -v*t/c['r']; w.keyframe_insert('rotation_euler', index=0, frame=f)
-def road(width=7.2, length=900, x=0, tex='Road002'):
-    m = tex_mat(tex, 1, coords='UV'); mp = [n for n in m.node_tree.nodes if n.type == 'MAPPING'][0]; mp.inputs['Scale'].default_value = (1, length/width, 1)
-    return plane('road', width, length, (x, length/2-60, .012), m)
-# ---------- больница ----------
+def road(width=7.2, length=900, x=0, tex='Asphalt026B'):
+    o = plane('road', width, length, (x,length/2-60,.012), tex_mat(tex, .28, tint=(.74,.74,.78), dark=.72)); ye = bsdf_mat('ry', (.78,.46,.05), .7); wh = bsdf_mat('rw', (.66,.65,.60), .7)
+    for m in (ye, wh):   # потёртая краска
+        n = m.node_tree; b = n.nodes['Principled BSDF']; nz = n.nodes.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 9; nz.inputs['Detail'].default_value = 8; tc = n.nodes.new('ShaderNodeTexCoord'); n.links.new(tc.outputs['Object'], nz.inputs['Vector']); mr = n.nodes.new('ShaderNodeMapRange'); mr.inputs[1].default_value = .36; mr.inputs[2].default_value = .50; n.links.new(nz.outputs[0], mr.inputs[0]); n.links.new(mr.outputs[0], b.inputs['Alpha'])
+    for s_ in (1,-1): plane('ln', .13, length, (x+s_*(width/2-.35),length/2-60,.018), wh)
+    for i in range(40): plane('ln', .13, 3.0, (x,-50+i*12,.018), ye)
+    return o
+
 def hospital(L=26, W=2.7, H=2.75, lights=True, energy=26, flick=None, dim=1.0, doors=True):
     fl = tex_mat('Tiles039', .55, rough=.16, dark=.62, bump=.3); wh = bsdf_mat('wall', (.70,.74,.72), .55); gr = bsdf_mat('dado', (.16,.33,.33), .35, coat=.2); ce = bsdf_mat('ceil', (.72,.74,.75), .8); dk = bsdf_mat('skirt', (.06,.09,.10), .4); st = bsdf_mat('steel', (.6,.62,.65), .3, 1)
     plane('fl', W, L, (0,L/2-4,0), fl); plane('ce', W, L, (0,L/2-4,H), ce, rot=(math.pi,0,0))
@@ -492,7 +506,7 @@ def leafcloud(n, r, loc, col=(.16,.34,.05), col2=(.34,.50,.10), size=.09, seed=0
 def birch(x, y, h=9, r=.13, seed=0, leaves=True, z=0):
     rnd = random.Random(seed); o = cyl('birch', r, h, (x,y,z+h/2), birch_mat(), rot=(rnd.uniform(-.04,.04), rnd.uniform(-.04,.04), 0), r2=r*.4, seg=16)
     if leaves:
-        for i in range(7): a = rnd.uniform(0,6.28); q = rnd.uniform(.4,1.5); leafcloud(900, 1.0, (x+math.cos(a)*q, y+math.sin(a)*q, z+h*rnd.uniform(.55,1.05)), seed=seed*7+i, sq=.75)
+        for i in range(13): a = rnd.uniform(0,6.28); u = rnd.random(); q = rnd.uniform(.3,1.7)*(1.1-.7*u); leafcloud(900, lerp(1.0,.7,u), (x+math.cos(a)*q, y+math.sin(a)*q, z+h*lerp(.40,1.04,u)), seed=seed*7+i, sq=.85)
 def log_house(loc=(0,0,0), rz=0, W=5.6, Dp=4.6, H=2.5, trim=(.10,.32,.55), door_open=0):
     """Русская дача: сруб из брёвен, двускатная крыша, голубые наличники, крыльцо."""
     e = empty('house'); L = []; lm = tex_mat('Bark014' if False else 'Planks013', .8, dark=.85); lg = bsdf_mat('log', (.30,.17,.085), .8); n = lg.node_tree; tc = n.nodes.new('ShaderNodeTexCoord'); mp = n.nodes.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (14,14,.9); n.links.new(tc.outputs['Object'], mp.inputs[0]); nz = n.nodes.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 1.8; nz.inputs['Detail'].default_value = 7; n.links.new(mp.outputs[0], nz.inputs['Vector']); cr = n.nodes.new('ShaderNodeValToRGB'); q = cr.color_ramp.elements; q[0].position = .3; q[0].color = (.09,.045,.022,1); q[1].position = .75; q[1].color = (.42,.25,.13,1); n.links.new(nz.outputs[0], cr.inputs[0]); n.links.new(cr.outputs[0], n.nodes['Principled BSDF'].inputs['Base Color']); bp = n.nodes.new('ShaderNodeBump'); bp.inputs['Strength'].default_value = .5; bp.inputs['Distance'].default_value = .02; n.links.new(nz.outputs[0], bp.inputs['Height']); n.links.new(bp.outputs[0], n.nodes['Principled BSDF'].inputs['Normal'])
@@ -500,7 +514,7 @@ def log_house(loc=(0,0,0), rz=0, W=5.6, Dp=4.6, H=2.5, trim=(.10,.32,.55), door_
     for i in range(N_):
         z = .35+r+i*2*r*.93; segs = [(-W/2-.22, W/2+.22)]
         for gx, gw, g0, g1 in gaps:
-            if g0 < z < g1: segs = [p for a, b in segs for p in ((a, gx-gw/2), (gx+gw/2, b)) if p[1]-p[0] > .05] if any(a < gx < b for a, b in segs) else segs
+            if g0 < z < g1: segs = [p for a, b in segs for p in (((a, gx-gw/2), (gx+gw/2, b)) if a < gx < b else ((a, b),)) if p[1]-p[0] > .05]
         for a, b in segs: L.append(cyl('lg', r, b-a, ((a+b)/2,-Dp/2,z), lg, rot=(0,math.pi/2,0), seg=18))
         for s in (1,-1): L.append(cyl('lg', r, Dp+.44, (s*W/2,0,z+r*.93), lg, rot=(math.pi/2,0,0), seg=18))
         L.append(cyl('lg', r, W+.44, (0,Dp/2,z), lg, rot=(0,math.pi/2,0), seg=18))
@@ -540,3 +554,128 @@ def mask(color=(.72,.80,.84)):
     for sg in (1,-1):
         for z in (.030,-.026): b = cyl('el', .0016, .088, (sg*.079,.036,z+.006*(1 if z > 0 else -1)), el, rot=(math.radians(90),0,sg*math.radians(14)), seg=6); b.parent = o
     return o
+
+def retint(m, mul):
+    """Перекрашивает зверька: копия материала с умножением цвета."""
+    for o in S().collection.objects:
+        if o.type == 'MESH' and o.find_armature() == m:
+            for i, mt in enumerate(o.data.materials):
+                if not mt or not mt.use_nodes: continue
+                o.material_slots[i].link = 'OBJECT'; c = mt.copy(); o.material_slots[i].material = c; b = c.node_tree.nodes.get('Principled BSDF')
+                if not b: continue
+                p = b.inputs['Base Color']; mx = c.node_tree.nodes.new('ShaderNodeMix'); mx.data_type = 'RGBA'; mx.blend_type = 'MULTIPLY'; mx.inputs[0].default_value = 1; mx.inputs[7].default_value = (*mul,1)
+                if p.links: c.node_tree.links.new(p.links[0].from_socket, mx.inputs[6])
+                else: mx.inputs[6].default_value = p.default_value
+                c.node_tree.links.new(mx.outputs[2], p)
+def _tuft(seed, h=.22, n=26, col=(.10,.22,.035), tip=(.42,.52,.14)):
+    k = ('tuft', seed, h, col)
+    if k in _cache: return _cache[k]
+    import bmesh
+    r = random.Random(seed); bm = bmesh.new()
+    for i in range(n):
+        a = r.uniform(0,6.28); q = r.uniform(0,.07); x, y = q*math.cos(a), q*math.sin(a); H = h*r.uniform(.5,1.1); w = .0035*r.uniform(.7,1.3); d = Vector((math.cos(a), math.sin(a), 0)); b = H*r.uniform(.15,.55); s_ = Vector((-d.y, d.x, 0))*w; pr = None
+        for j in range(5):
+            t = j/4; c = Vector((x,y,0))+d*b*t*t+Vector((0,0,H*(t-.18*t*t))); ww = s_*(1-t*.92); L = (bm.verts.new(c-ww), bm.verts.new(c+ww))
+            if pr: bm.faces.new((pr[0], pr[1], L[1], L[0]))
+            pr = L
+    me = bpy.data.meshes.new('tuft'); bm.to_mesh(me); bm.free(); m = _cache.get(('tuftm', col))
+    if not m:
+        m = bsdf_mat('tuftm', col, .55); t = m.node_tree; g = t.nodes.new('ShaderNodeTexCoord'); sx = t.nodes.new('ShaderNodeSeparateXYZ'); t.links.new(g.outputs['Object'], sx.inputs[0]); mr = t.nodes.new('ShaderNodeMapRange'); mr.inputs[2].default_value = h; t.links.new(sx.outputs[2], mr.inputs[0]); mx = t.nodes.new('ShaderNodeMix'); mx.data_type = 'RGBA'; t.links.new(mr.outputs[0], mx.inputs[0]); mx.inputs[6].default_value = (*col,1); mx.inputs[7].default_value = (*tip,1); t.links.new(mx.outputs[2], t.nodes['Principled BSDF'].inputs['Base Color']); b = t.nodes['Principled BSDF']; b.inputs['Subsurface Weight'].default_value = .2; b.inputs['Subsurface Scale'].default_value = .01; _cache[('tuftm', col)] = m
+    me.materials.append(m); [setattr(p, 'use_smooth', True) for p in me.polygons]; _cache[k] = me; return me
+def grass(n, area, avoid=None, h=.22, seed=1, zf=None):
+    r = random.Random(seed); x0, x1, y0, y1 = area
+    for i in range(n):
+        x, y = r.uniform(x0,x1), r.uniform(y0,y1)
+        if avoid and avoid(x, y): continue
+        o = link(bpy.data.objects.new('tuft', _tuft(i%7, h))); o.location = (x, y, (zf(x,y) if zf else 0)-.005); s = r.uniform(.6,1.35); o.scale = (s,s,s*r.uniform(.8,1.2)); o.rotation_euler = (0,0,r.uniform(0,6.28))
+def fence(x0, x1, y, gap=None, h=1.05):
+    wd = tex_mat('Planks013', 1.4, dark=1.0, tint=(.9,.85,.78)); r = random.Random(3); x = x0
+    while x < x1:
+        if not (gap and gap[0] < x < gap[1]): box('pk', (.085,.022,h*r.uniform(.94,1.05)), (x,y,h/2), wd, rot=(0,r.uniform(-.03,.03),0), bevel=.004)
+        x += .135
+    for a, b in ((x0, gap[0]), (gap[1], x1)) if gap else ((x0, x1),):
+        for z in (.30,.78): box('rl', (b-a,.035,.07), ((a+b)/2,y+.03,z), wd)
+def yard(elev=9, rot=112, strength=.16, door=0, win_open=False, n_grass=3600, sun=1.0, dust_=1.6):
+    """Дачный двор весной: дом, берёзы, трава, тропинка, забор."""
+    sky(elev, rot, strength, sun, dust_); fl = lambda x, y: smooth((max(abs(x)-5, abs(y+1)-7, 0))/6); terrain('g', 140, 200, tex_mat('Grass004', .6, tint=(.95,1,.72), dark=.6), .5, .08, flat=fl, seed=2); h = log_house((0,0,0), door_open=door)
+    pth = lambda x, y: abs(x-1.55-.22*math.sin(y*.7)) < .52 and y < -3.6
+    import bmesh
+    bm = bmesh.new(); pr = None
+    for i in range(90):
+        y = -3.9-i*.14; cx = 1.55+.22*math.sin(y*.7); w1, w2 = [.50+.16*noise.noise(Vector((y*1.7, q, 0)))+.07*noise.noise(Vector((y*6, q, 3))) for q in (0,9)]; row = [bm.verts.new((cx+lerp(-w1,w2,k/6), y, .004+.016*math.sin(math.pi*k/6)+.006*noise.noise(Vector((k*.8,y*3,1))))) for k in range(7)]
+        if pr: [bm.faces.new((pr[k], row[k], row[k+1], pr[k+1])) for k in range(6)]
+        pr = row
+    me = bpy.data.meshes.new('path'); bm.to_mesh(me); bm.free(); po = link(bpy.data.objects.new('path', me)); me.materials.append(tex_mat('Ground054', .9, tint=(.66,.55,.44), dark=.85)); [setattr(q, 'use_smooth', True) for q in me.polygons]
+    for i, (x, y, hh) in enumerate(((-4.6,-3.6,9),(-5.6,-1.0,10),(4.6,-2.4,9.5),(5.9,-5.2,8.5),(-7.2,-6.5,9),(3.8,3.6,11),(-3.4,4.4,11),(0.6,5.2,12))): birch(x, y, hh, .13, i)
+    r = random.Random(8)
+    for i in range(20): birch(-19+i*2+r.uniform(-.6,.6), r.uniform(8,15), r.uniform(10,14), .15, 20+i)
+    for i in range(16): leafcloud(900, 3.2, (-24+i*3.2, 19+r.uniform(-2,2), r.uniform(1.5,5)), (.05,.13,.03), (.12,.24,.05), .28, seed=i)
+    if win_open:
+        for o in list(h.children):
+            if o.name.split('.')[0] in ('g','m'): o.hide_render = True
+        wh = bsdf_mat('sashw', (.82,.80,.74), .5); gl = bsdf_mat('sg', (.7,.85,.95), .03, trans=.6, alpha=.35)
+        for s_ in (1,-1):
+            e = empty('sash', (-1.75+s_*.46,-2.44,1.45)); e.rotation_euler[2] = -s_*1.35
+            for a, b, c, d in ((0,0,.45,.05),): pass
+            for sz, lc in (((.44,.035,.05),(-s_*.22,0,.42)),((.44,.035,.05),(-s_*.22,0,-.42)),((.05,.035,.88),(-s_*.02,0,0)),((.05,.035,.88),(-s_*.42,0,0))): o = box('sf', sz, lc, wh); o.parent = e
+            o = box('gg', (.40,.006,.80), (-s_*.22,0,0), gl); o.parent = e
+    ins = lambda x, y: (abs(x) < 3.0 and abs(y) < 2.6) or (pth(x,y)) or (.6 < x < 2.5 and -4.2 < y < -2.2); grass(n_grass, (-9,9,-13,3), ins, .20); grass(n_grass//4, (-16,16,3,14), ins, .30, 5)
+    return h
+def rag(color=(.16,.42,.62), w=.21, d=.17, seed=2):
+    """Тряпка: сетка со складками, толщиной и рубчиком."""
+    o = plane('rag', w, d, (0,0,0), None, sub=46); r = Vector((seed,0,0))
+    for v in o.data.vertices:
+        p = v.co; k = max(abs(p.x)/(w/2), abs(p.y)/(d/2)); f = noise.noise(Vector((p.x*22, p.y*9, seed)))*.5+noise.noise(Vector((p.x*9, p.y*26, seed+3)))*.5; v.co = Vector((p.x*(1+.22*noise.noise(Vector((p.y*18,1,seed)))), p.y*(1+.26*noise.noise(Vector((p.x*18,4,seed)))), .005+.040*abs(f)*(1-.55*k)))
+    [setattr(p, 'use_smooth', True) for p in o.data.polygons]; m = tex_mat('Fabric030', 14, tint=color, rough=.95); o.data.materials.append(m); s = o.modifiers.new('s','SOLIDIFY'); s.thickness = .003; return o
+def water_mat():
+    if 'water' in _cache: return _cache['water']
+    m = bpy.data.materials.new('water'); m.use_nodes = True; n = m.node_tree; n.nodes.clear(); N = n.nodes.new; L = n.links; fr = N('ShaderNodeLayerWeight'); fr.inputs[0].default_value = .42; mr = N('ShaderNodeMapRange'); mr.inputs[3].default_value = .10; mr.inputs[4].default_value = .85; L.new(fr.outputs['Fresnel'], mr.inputs[0]); tr = N('ShaderNodeBsdfTransparent'); tr.inputs[0].default_value = (.80,.80,.80,1); gl = N('ShaderNodeBsdfGlossy'); gl.inputs['Roughness'].default_value = .05; mx = N('ShaderNodeMixShader'); L.new(mr.outputs[0], mx.inputs[0]); L.new(tr.outputs[0], mx.inputs[1]); L.new(gl.outputs[0], mx.inputs[2]); O = N('ShaderNodeOutputMaterial'); L.new(mx.outputs[0], O.inputs[0]); _cache['water'] = m; return m
+def cloth_mat(col=(.95,.90,.78), glow=.5):
+    """Тонкая ткань на просвет."""
+    m = bpy.data.materials.new('cloth'); m.use_nodes = True; n = m.node_tree; n.nodes.clear(); N = n.nodes.new; d = N('ShaderNodeBsdfDiffuse'); d.inputs[0].default_value = (*col,1); t = N('ShaderNodeBsdfTranslucent'); t.inputs[0].default_value = (*col,1); mx = N('ShaderNodeMixShader'); mx.inputs[0].default_value = glow; n.links.new(d.outputs[0], mx.inputs[1]); n.links.new(t.outputs[0], mx.inputs[2]); O = N('ShaderNodeOutputMaterial'); n.links.new(mx.outputs[0], O.inputs[0]); return m
+def headM(p, off):
+    """Матрица предмета на лице: x — влево от персонажа, −y — вперёд, z — вверх."""
+    fw = p.facing(); le = (p.pos('LEye')-p.pos('REye')).normalized(); le = (le-fw*le.dot(fw)).normalized(); up = le.cross(-fw); R = Matrix((le, -fw, up)).transposed(); e = (p.pos('LEye')+p.pos('REye'))/2; M = R.to_4x4(); M.translation = e+R@Vector(off); return M
+MASK = (0, -.012, -.073)
+def fit_mask(mk, av, gap=.0045):
+    """Подгоняет маску под лицо: ни одна точка не проваливается в кожу."""
+    from pose import Pose
+    from mathutils.bvhtree import BVHTree
+    p = Pose(av); p.load(1); M = headM(p, MASK); Mi = M.inverted(); dg = bpy.context.evaluated_depsgraph_get(); e = av['mesh'].evaluated_get(dg); me = e.to_mesh(); T = Mi@e.matrix_world; b = BVHTree.FromPolygons([T@v.co for v in me.vertices], [tuple(q.vertices) for q in me.polygons]); e.to_mesh_clear(); V_s = mk.data.vertices; hy = []
+    for v in V_s:
+        v.co.x *= 1.10; v.co.z *= 1.12; h = b.ray_cast(Vector((v.co.x, -.3, v.co.z)), Vector((0,1,0))); hy.append(h[0].y if h[0] else .05)
+        if v.co.y > hy[-1]-gap: v.co.y = hy[-1]-gap
+    nb = {i: set() for i in range(len(V_s))}
+    for ed in mk.data.edges: a, c = ed.vertices; nb[a].add(c); nb[c].add(a)
+    for _ in range(4):
+        y = [v.co.y for v in V_s]
+        for i, v in enumerate(V_s): v.co.y = min(.5*y[i]+.5*sum(y[k] for k in nb[i])/len(nb[i]), hy[i]-gap)
+    return mk
+def puddle(c, blobs, thr, size=(.62,.34), z=.0052, wipe=None, res=170, seed=1):
+    """Лужа раствора: поле капель запечено в вершинах, край с мениском; thr — [(кадр, порог)] рост, wipe — [(кадр, x)] докуда вытерто."""
+    w, d = size; o = plane('pud', w, d, (c[0],c[1],z), None, sub=res); me = o.data; a = me.attributes.new('h','FLOAT','POINT'); v = np.zeros(len(me.vertices)*3,'f'); me.vertices.foreach_get('co', v); v = v.reshape(-1,3); h = np.zeros(len(v))
+    for x, y, r in blobs: h += np.exp(-(((v[:,0]+c[0]-x)/r)**2+((v[:,1]+c[1]-y)/(r*.72))**2))
+    h += .16*np.array([noise.noise(Vector((p[0]*45, p[1]*45, seed))) for p in v]); a.data.foreach_set('value', h.astype('f'))
+    m = bpy.data.materials.new('pud'); m.use_nodes = True; n = m.node_tree; n.nodes.clear(); N = n.nodes.new; L = n.links; at = N('ShaderNodeAttribute'); at.attribute_name = 'h'; mr = N('ShaderNodeMapRange'); mr.interpolation_type = 'SMOOTHSTEP'; L.new(at.outputs['Fac'], mr.inputs[0]); T = N('ShaderNodeValue'); L.new(T.outputs[0], mr.inputs[1]); ad = N('ShaderNodeMath'); ad.inputs[1].default_value = .10; L.new(T.outputs[0], ad.inputs[0]); L.new(ad.outputs[0], mr.inputs[2])
+    for f, k in thr: T.outputs[0].default_value = k; T.outputs[0].keyframe_insert('default_value', frame=f)
+    mask_ = mr.outputs[0]
+    if wipe:
+        g = N('ShaderNodeNewGeometry'); sx = N('ShaderNodeSeparateXYZ'); L.new(g.outputs['Position'], sx.inputs[0]); X = N('ShaderNodeValue'); cm = N('ShaderNodeMath'); cm.operation = 'GREATER_THAN'; L.new(sx.outputs[0], cm.inputs[0]); L.new(X.outputs[0], cm.inputs[1]); ml = N('ShaderNodeMath'); ml.operation = 'MULTIPLY'; L.new(mask_, ml.inputs[0]); L.new(cm.outputs[0], ml.inputs[1]); mask_ = ml.outputs[0]
+        for f, x in wipe: X.outputs[0].default_value = x; X.outputs[0].keyframe_insert('default_value', frame=f)
+    bp = N('ShaderNodeBump'); bp.inputs['Strength'].default_value = 1; bp.inputs['Distance'].default_value = .0035; m2 = N('ShaderNodeMapRange'); m2.interpolation_type = 'SMOOTHSTEP'; L.new(at.outputs['Fac'], m2.inputs[0]); L.new(T.outputs[0], m2.inputs[1]); a2 = N('ShaderNodeMath'); a2.inputs[1].default_value = .55; L.new(T.outputs[0], a2.inputs[0]); L.new(a2.outputs[0], m2.inputs[2]); L.new(m2.outputs[0], bp.inputs['Height'])
+    lw = N('ShaderNodeLayerWeight'); lw.inputs[0].default_value = .25; L.new(bp.outputs[0], lw.inputs['Normal']); f2 = N('ShaderNodeMapRange'); f2.inputs[3].default_value = .05; f2.inputs[4].default_value = .42; L.new(lw.outputs['Fresnel'], f2.inputs[0]); tr = N('ShaderNodeBsdfTransparent'); tr.inputs[0].default_value = (.66,.64,.62,1); gl = N('ShaderNodeBsdfGlossy'); gl.inputs['Roughness'].default_value = .07; L.new(bp.outputs[0], gl.inputs['Normal']); mx = N('ShaderNodeMixShader'); L.new(f2.outputs[0], mx.inputs[0]); L.new(tr.outputs[0], mx.inputs[1]); L.new(gl.outputs[0], mx.inputs[2]); t0 = N('ShaderNodeBsdfTransparent'); fx = N('ShaderNodeMixShader'); L.new(mask_, fx.inputs[0]); L.new(t0.outputs[0], fx.inputs[1]); L.new(mx.outputs[0], fx.inputs[2]); O = N('ShaderNodeOutputMaterial'); L.new(fx.outputs[0], O.inputs[0]); me.materials.append(m); return o
+def spray(noz, tgt, f, n=110, seed=0, spread=.07, v=2.6, col=(.85,.93,1)):
+    """Залп распылителя: капли летят конусом и гаснут на полу."""
+    r = random.Random(seed); ds = dust(n, noz, (.001,.001,.001), (.0005,.0016), col, .5, (1,1), seed=seed); a = V_(noz); b = V_(tgt)
+    for o in ds:
+        o.animation_data_clear(); q = b+Vector((r.gauss(0,spread), r.gauss(0,spread*.8), 0)); f0 = f+r.uniform(0,3); T = (q-a).length/(v*r.uniform(.7,1.3))*FPS; s = o.scale[0]
+        for u in (0, .33, .66, 1): o.location = a.lerp(q, u)+Vector((0,0,.03*4*u*(1-u))); o.keyframe_insert('location', frame=f0+T*u)
+        for g, k in ((f0-1,0),(f0,1),(f0+T,1),(f0+T+1,0)): o.scale = (s*k,)*3; o.keyframe_insert('scale', frame=g)
+
+def only(av, keys):
+    """Оставляет видимой только часть тела (например, правую руку): остальное прозрачно — для крупных планов кисти."""
+    me = av['mesh'].data; idx = {g.index for g in av['mesh'].vertex_groups if any(k in g.name for k in keys)}; ok = np.zeros(len(me.vertices), bool)
+    for v in me.vertices: ok[v.index] = sum(g.weight for g in v.groups if g.group in idx) > .35
+    g = av['mesh'].vertex_groups.new(name='keep'); g.add([int(i) for i in np.nonzero(ok)[0]], 1, 'REPLACE'); m = av['mesh'].modifiers.new('mask','MASK'); m.vertex_group = 'keep'; m.threshold = .5
+    for o in av['meshes']:
+        if o != av['mesh']: o.hide_render = True

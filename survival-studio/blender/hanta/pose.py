@@ -66,6 +66,30 @@ class Pose:
             want = Matrix((f, ac, pn)).transposed()@s.hf[sd].inverted(); q = want.to_quaternion(); c = s.W[f'Bip01 {sd} Hand'].to_quaternion()
             s.rot(f'{sd} Hand', Quaternion().slerp(q@c.inverted(), w))
             # докрутка предплечья: половина скручивания кисти уходит в предплечье, чтобы запястье не «перекручивалось»
+    def hand2(s, sd, wrist, a, b, g, elbow=None):
+        """Кисть с плавным переходом ориентации a→b: (пальцы, поперёк) — через кватернион, без переворотов."""
+        def M(f, ac): f = Vector(f).normalized(); ac = Vector(ac); ac = (ac-f*ac.dot(f)).normalized(); return Matrix((f, ac, f.cross(ac))).transposed().to_quaternion()
+        qa_, qb = M(*a), M(*b)
+        if qa_.dot(qb) < 0: qb.negate()
+        m = qa_.slerp(qb, g).to_matrix(); s.hand(sd, wrist, m.col[0], m.col[1], elbow)
+    def reach(s, sd, wrist, maxlen=.50):
+        """Корпус подаётся к цели, если рука не достаёт (когда ног в кадре нет)."""
+        d = Vector(wrist)-s.pos(f'{sd} UpperArm'); k = d.length-maxlen
+        if k > 0: s.shift(d.normalized()*k, feet=False)
+    def pinch(s, sd, P, fd, ac, elbow=None, index=14, others=48, thumb=22, maxlen=None):
+        """Щипок: кончики указательного и большого сходятся точно в точке P (второй проход убирает промах)."""
+        P = Vector(P); fd = Vector(fd).normalized(); W0 = {k: v.copy() for k, v in s.W.items()}; w = P-fd*.15
+        for it in range(4):
+            s.W = {k: v.copy() for k, v in W0.items()}
+            if maxlen: s.reach(sd, w, maxlen)
+            s.hand(sd, w, fd, ac, elbow)
+            for fi in '1234':
+                for j, k in (('', .8), ('1', 1.2), ('2', .9)):
+                    _, f, a_, pn = s.palm(sd); s.rot(f'{sd} Finger{fi}{j}', Quaternion(f.cross(pn).normalized(), math.radians((index if fi == '1' else others)*k)))
+            for j in ('1','2'): _, f, a_, pn = s.palm(sd); s.rot(f'{sd} Finger0{j}', Quaternion(f.cross(pn).normalized(), math.radians(thumb)))
+            def tip(b, c): a, d = s.pos(b), s.pos(c); return d+(d-a)*.8
+            t1, t0 = tip(f'{sd} Finger11', f'{sd} Finger12'), tip(f'{sd} Finger01', f'{sd} Finger02'); s.gap = (t1-t0).length; w = w+(P-(t1+t0)/2)
+        s.err = (P-(t1+t0)/2).length
     def grip(s, sd, P, down, fwd, elbow=None, curl=62, thumb=35, w=1.0, off=.028, reach=.082):
         """Хват предмета-стержня: P — точка на оси, down — вдоль оси от указательного к мизинцу, fwd — куда уходят пальцы."""
         ac = Vector(down).normalized(); f = Vector(fwd); f = (f-ac*f.dot(ac)).normalized(); pn = f.cross(ac) if s.hand_sign(sd) > 0 else ac.cross(f)

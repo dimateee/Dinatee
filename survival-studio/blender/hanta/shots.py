@@ -19,7 +19,7 @@ def sweep_fn(man, br, base, face_dir, period=.95, amp=.42, lean=24, t_off=0.0, r
         lift = 0 if u < .42 else .10*math.sin(math.pi*(u-.42)/.58)
         tip = V(base)+fw*(reach-.08*abs(s_))+left*(amp*s_)+V((0,0,lift+.005))
         top = V(base)+fw*(.25)+left*(-.05-.05*s2)+V((0,0,1.13+.02*s2)); ax = (top-tip).normalized()
-        p.shift(left*(.035*s2)+V((0,0,-.045-.012*abs(s2)))); p.lean(lean+2.5*s2, -12+12*s2, 2*s2)
+        p.shift(left*(.035*s2)+V((0,0,-.045-.012*abs(s2)))); p.lean((lean(f) if callable(lean) else lean)+2.5*s2, -12+12*s2, 2*s2)
         broom_pose(br, f, tip, ax, roll=.3)
         p.grip('R', tip+ax*(L*.90), -ax, fw+left*.5, elbow=(-1,.15,-.45)); p.grip('L', tip+ax*(L*.70), -ax, fw-left*.6, elbow=(1,.1,-.5))
         p.look(look(f) if callable(look) else (look or tip+fw*.1), .75)
@@ -42,10 +42,19 @@ def dustcloud(at, f0, r0=.05, r1=.35, life=30, dens=9, drift=(0,-.12,.10), color
         nz.inputs['W'].default_value = seed+t*.5; nz.inputs['W'].keyframe_insert('default_value', frame=f)
     return o
 # ============================================================ ХУК
+def bubble_mat():
+    """Пузырь без шума: прозрачная середина, светлый ободок и блик (стекло на 5 сэмплах рябит)."""
+    m = bpy.data.materials.new('bubble'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); N = nt.nodes.new; L = nt.links.new
+    o = N('ShaderNodeOutputMaterial'); mx = N('ShaderNodeMixShader'); tr = N('ShaderNodeBsdfTransparent'); em = N('ShaderNodeEmission'); lw = N('ShaderNodeLayerWeight'); lw.inputs[0].default_value = .42
+    g = N('ShaderNodeNewGeometry'); d = N('ShaderNodeVectorMath'); d.operation = 'DOT_PRODUCT'; d.inputs[1].default_value = V((-.35,-.55,.76)).normalized(); L(g.outputs['Normal'], d.inputs[0])
+    gl = N('ShaderNodeMapRange'); gl.inputs[1].default_value = .90; gl.inputs[2].default_value = .97; L(d.outputs['Value'], gl.inputs[0])
+    ad = N('ShaderNodeMath'); ad.operation = 'MULTIPLY_ADD'; ad.inputs[1].default_value = .62; L(lw.outputs['Facing'], ad.inputs[0]); L(gl.outputs[0], ad.inputs[2]); ad.use_clamp = True
+    em.inputs[0].default_value = (.45,.80,.95,1); em.inputs[1].default_value = .85; tr.inputs[0].default_value = (.86,.95,1,1)
+    L(ad.outputs[0], mx.inputs[0]); L(tr.outputs[0], mx.inputs[1]); L(em.outputs[0], mx.inputs[2]); L(mx.outputs[0], o.inputs[0]); return m
 @shot(0.0, 1.62)
 def s01(n):
     """Низ: мышь нюхает помёт → в кадр влетает метла, мышь срывается прочь."""
-    dacha(1.0); sunbeam((.55,-.55,0), energy=1100, r1=.42)
+    dacha(.8); sunbeam((.60,-.72,0), energy=1150, r1=.42, strength=.16)
     droppings(24, (.60,-.90,0), (.12,.10), keep=lambda x,y: y > -1.0); droppings(7, (.655,-.985,0), (.05,.02), seed=8, size=.0052)
     m = mouse((.655,-.86,.004), .95); mouse_sniff(m, 1, 21, look=[(1,-20),(8,10),(14,30),(19,-45)]); mouse_run(m, [(.655,-.86,.004),(.60,-.98,.004),(.47,-1.12,.004),(.05,-1.35,.004)], 22, 1.5)
     man = avatar('Male_Adult_05', (.62,.25,.004), 0); play(man, 'm_idle_neutral_01', 1, loop=True); br = broom(1.38)
@@ -118,7 +127,7 @@ def s06(n):
     """Кроссовки бьют по грунту у самой земли."""
     sky(7, 118, .17, 1.0, 2.2); desert((0,1.3)); a = runner(); e = walk(a, 'm_run_neutral_01', 1, n, (0,3,.012), 0, 1.02); bake(a, 1, n); v = 2.112/(22/30)*1.02/FPS
     dust_burst(90, (.05,2.0,.02), 6, frames=(1,n), power=.9, spread=(.1,.2,.01), color=(1,.6,.35), estr=.5, size=(.001,.004)); dust_burst(90, (-.05,.9,.02), 15, frames=(1,n), power=.9, spread=(.1,.2,.01), color=(1,.6,.35), estr=.5, size=(.001,.004), seed=4)
-    ks = [(f,(.62,3-v*(f-1)-1.15,.16),(0,3-v*(f-1)-.1,.26)) for f in (1,n)]; camera(ks, 28, 2.8, shake=.03, focus=a['root'], interp='LINEAR')
+    ks = [(f,(.62,3-v*(f-1)-1.15,.16),(0,3-v*(f-1)-.1,.20)) for f in (1,n)]; camera(ks, 37, 3.4, shake=.03, focus=a['root'], interp='LINEAR')
 @shot(11.66, 12.86)
 def s06b(n):
     """Бежит на камеру: лицо, дыхание, рассвет в контровом."""
@@ -148,7 +157,7 @@ def s08(n):
     def fn(p, f):
         t = f/FPS; br = math.sin(t*2*math.pi*1.55); g = smooth((t-.25)/.45); sh = noise.noise(V((t*7,0,0)))
         p.shift((0,0,-.36), feet=False); p.lean(-9+5*g+3.6*br*g+2*sh, 5*noise.noise(V((t*1.6,2,0))), 4*noise.noise(V((t*1.3,5,0))))
-        ch = p.pos('Neck')+p.side((.02,-.115,-.075+.008*br)); st = p.pos('R Hand'); tg = st.lerp(ch, g); p.hand('R', tg+p.side((-.055,.0,-.05))*g, p.side((.80,-.12,.55)), p.side((.35,.05,-.8)), elbow=(-.75,-.25,-1), w=g); p.curl('R', 34*g, 20*g)
+        ch = p.pos('Neck')+p.side((.02,-.140,-.070+.008*br)); st = p.pos('R Hand'); tg = st.lerp(ch, g); p.hand('R', tg+p.side((-.055,.0,-.05))*g, p.side((.80,-.12,.55)), p.side((.35,.05,-.8)), elbow=(-.75,-.25,-1), w=g); p.curl('R', 34*g, 20*g)
         dl = p.pos('L UpperArm')+p.side((.10,-.36,-.30)); p.hand('L', dl, p.side((.1,-1,.05)), p.side((1,0,0)), elbow=(1,.2,-.5)); p.curl('L', 30+25*g, 20)
         lx = .35*noise.noise(V((t*1.9,9,0))); p.look(p.pos('Head')+p.side((lx,-1,.04+.22*g+.05*br)), .95)
     bake(a, 1, n, fn); jo = [(1,.05)]+[(int(1+(k+.5)/1.55*FPS*.5), .42 if k%2 == 0 else .16) for k in range(1,12) if (k+.5)/1.55*FPS*.5 < n+6]; face(a, AK_25_JawOpen=jo); blink(a, [6, 27])
@@ -220,7 +229,7 @@ def s12(n):
             hip = p.pos(f'{sd} Thigh'); p.leg(sd, Matrix.Translation(hip+p.side((m*.10,(.10 if m > 0 else -.20)+.06*q(5+m),-.72)))@Matrix.Rotation(math.radians(28), 4, p.side((1,0,0)))@p.W[f'Bip01 {sd} Foot'].to_quaternion().to_matrix().to_4x4(), knee=(m*.2,-1,0))
         p.lean(-12+4*q(20)); p.look(p.pos('Head')+p.side((.12,-1,.30)), .8)
     bake(a, 1, n, fn); face(a, AK_25_JawOpen=[(1,.12),(10,.30),(30,.10)], AK_09_EyeBlinkLeft=.35, AK_10_EyeBlinkRight=.35)
-    bm = bsdf_mat('bub', (.7,.9,1), .02, trans=.9, emit=(.5,.85,1), estr=.12); r = random.Random(3); hd = a['pose'].load(1).pos('Head')
+    bm = bubble_mat(); r = random.Random(3); hd = a['pose'].load(1).pos('Head')
     for i in range(46):
         s_ = r.uniform(.004,.020)*(1.6 if i%9 == 0 else 1); o = sphere('b', s_, (0,0,0), bm, 14); f0 = r.randint(-24, n-8); p0 = hd+V((r.uniform(-.05,.05), -.12+r.uniform(-.05,.05), .02)) if i < 32 else V((r.uniform(-.8,.8), r.uniform(-.6,.8), r.uniform(.1,1.2))); ph = r.uniform(0,6)
         for f in range(f0, n+3, 3): t = (f-f0)/FPS; o.location = p0+V((.05*math.sin(t*5+ph)*min(1,t*2), .04*math.cos(t*4+ph)*min(1,t*2), t*(.55+s_*22))); o.keyframe_insert('location', frame=f)
@@ -306,7 +315,7 @@ def s17(n):
         g = smooth((f-3)/13); p.lean(8+17*g, 0, 2*g); p.look(p.pos('Head')+p.side((0,-1,-.35-.75*g)), .9); h = p.pos('Head'); fw = p.facing(); up = (p.pos('LEye')+p.pos('REye'))/2-h; up = (up-fw*up.dot(fw)).normalized(); si = fw.cross(up).normalized()
         if si.dot(p.side((1,0,0))) < 0: si = -si
         for sd, m in (('L',1),('R',-1)):
-            rest = V((m*.15,.09,.81)); tg = h+up*(.055)+fw*.085+si*m*.085-up*.09; w = rest.lerp(tg, g); fg = (V((0,-1,.02))*(1-g)+(up*1.0-si*m*.35-fw*.15)*g); ac = V((m,0,0))*(1-g)+(si*m*.6-fw*.0+fw*-.5)*g; p.hand(sd, w, fg, ac*(1-g)+(-si*m*.9+fw*.25)*g, elbow=(m*.55,-.35,-1)); p.curl(sd, 12+14*g, 10)
+            rest = V((m*.15,.09,.81)); tg = h+up*(.055)+fw*.085+si*m*.085-up*.09; w = rest.lerp(tg, g); p.hand2(sd, w, (V((0,-1,.02)), V((m,0,0))), (up*1.0-si*m*.35-fw*.15, -si*m*.9+fw*.25), g, elbow=(m*.55,-.35,-1)); p.curl(sd, 12+14*g, 10)
     bake(a, 1, n, fn); blink(a, [4]); face(a, AK_09_EyeBlinkLeft=[(12,0),(17,1)], AK_10_EyeBlinkRight=[(12,0),(17,1)])
     camera([(1,(-.42,-1.30,1.34),(.0,.1,1.05)),(n,(-.24,-1.05,1.28),(.0,.1,1.03))], 27, 2.6, shake=.008, focus=(0,.05,1.12))
 @shot(33.40, 36.10)
@@ -362,17 +371,17 @@ def s20(n):
             elif t < b1*.32: q = (x+vx*t, y+vy*t, z0+b1*t*1.0-4.9*t*t*.64); q = (q[0], q[1], max(z0, q[2]))
             else: t2 = b1*.32; q = (x+vx*t2, y+vy*t2, max(z0-.004, hgt(x+vx*t2,y+vy*t2)+.016))
             o.location = q; tt = min(t, b1*.32); o.rotation_euler = [math.pi/2+a*tt for a in sp]; o.keyframe_insert('location', frame=f); o.keyframe_insert('rotation_euler', frame=f)
-    m = mouse((-.035,-.03,.034), 1.95, 1.12); mouse_sniff(m, 1, n, up=.62, rate=1.3)
-    for f in range(1, n+1): mkey(m, f, FL=(-52+7*math.sin(f*1.7),10,0), FR=(-52+7*math.sin(f*1.7+.4),-10,0))
+    m = mouse((-.030,-.03,.030), 1.85, 1.50); mouse_sniff(m, 1, n, up=.62, rate=1.3)
+    for f in range(1, n+1): mkey(m, f, head=(-12+3.5*math.sin(f*2.1), 9*math.sin(f*.23), 0), FL=(62+7*math.sin(f*1.7),10,0), FR=(62+7*math.sin(f*1.7+.4),-10,0))
     k = link(bpy.data.objects.new('nutp', me)); k.parent = m; k.scale = (.0085,)*3
     for f in range(1, n+1): k.location = (-.066, .001*math.sin(f), .030+.0012*math.sin(f*1.7)); k.rotation_euler = (1.57, .3*math.sin(f*.5), .4); k.keyframe_insert('location', frame=f); k.keyframe_insert('rotation_euler', frame=f)
-    camera([(1,(.075,-.31,.085),(-.01,.05,.062)),(n,(.035,-.235,.085),(-.022,.03,.066))], 28, 3.4, shake=.003, focus=(-.03,-.06,.05))
+    camera([(1,(.070,-.36,.095),(-.012,.05,.072)),(n,(.035,-.30,.090),(-.022,.03,.072))], 30, 7, shake=.003, focus=(-.03,-.085,.065))
 @shot(38.66, 39.96)
 def s21(n):
     """Нашествие: лавина мышей несётся на камеру и проносится мимо."""
     sky(8, 122, .15, 1.0, 2.2); desert((0,3), n_bush=70, n_rock=20, amp=.06); r = random.Random(9); v = 1.65
-    for i in range(84):
-        x = r.uniform(-.50,.50)*(1 if i%3 else .5); y0 = -.12+3.0*(i/84)**1.05+r.uniform(-.05,.05); m = mouse((x,y0,.004), 0, r.uniform(.9,1.25), lod=.16 if y0 > .9 else .4, whiskers=False); vv = v*r.uniform(.9,1.15); L = [(x, y0, .004)]; y = y0; xx = x
+    for i in range(150):
+        x = r.uniform(-.50,.50)*(1 if i%3 else .5); y0 = -.12+4.6*(i/150)**1.05+r.uniform(-.05,.05); m = mouse((x,y0,.004), 0, r.uniform(.9,1.25), lod=.16 if y0 > .9 else .4, whiskers=False); vv = v*r.uniform(.9,1.15); L = [(x, y0, .004)]; y = y0; xx = x
         while y > -1.4: y -= .28; xx += r.uniform(-.05,.05)*(1 if abs(xx) < .7 else -1); L.append((xx+(.16*(1 if xx > .05 else -1) if -.9 < y < -.3 and abs(xx-.05) < .16 else 0), y, .004))
         mouse_run(m, L, 1, vv, 5.2+r.uniform(-.5,.7), n+2)
     for i in range(6): dustcloud((r.uniform(-.5,.5), 1.6-i*.25, .06), 1+i*5, .08, .45, 30, 2.6, seed=i, drift=(.05,-.9,.10), color=(1,.68,.45))
@@ -380,7 +389,7 @@ def s21(n):
 @shot(39.96, 42.06)
 def s22(n):
     """Одна мышь… и к ней сбегаются ещё девять: ×10."""
-    night(1.1); plane('g', 160, 160, (0,0,0), tex_mat('Ground054', 1.1, tint=(.95,.62,.45))); butte((-26,120,-1), 17, 34, 1, sx=1.3); butte((34,150,-1), 14, 42, 2); light('SPOT', (.5,-.7,2.4), 230, (1,.90,.76), .08, target=(0,.10,0), spot=30, blend=.9); light('AREA', (-1.2,1.5,.9), 34, (.40,.6,1), .8, target=(0,.1,0)); rocks(14, (-.9,.9,-.6,1.3), (.015,.05), seed=3, avoid=lambda x, y: math.hypot(x,y-.12) < .42)
+    night(1.1); plane('g', 160, 160, (0,0,0), tex_mat('Ground054', 1.1, tint=(.95,.62,.45))); butte((-52,250,-2), 20, 36, 1, sx=1.3); butte((58,300,-2), 17, 44, 2); butte((6,420,-3), 26, 34, 5, sx=1.6); light('SUN', (0,0,50), .9, (.45,.62,1), .02, target=(20,60,0)); light('SPOT', (.5,-.7,2.4), 230, (1,.90,.76), .08, target=(0,.10,0), spot=30, blend=.9); light('AREA', (-1.2,1.5,.9), 34, (.40,.6,1), .8, target=(0,.1,0)); rocks(14, (-.9,.9,-.6,1.3), (.015,.05), seed=3, avoid=lambda x, y: math.hypot(x,y-.12) < .42)
     a = mouse((0,-.02,.0), 1.25, 1.1); mouse_sniff(a, 1, n+2, look=[(1,0),(14,0),(20,-50),(30,45),(42,0)]); P = [(-.155,.03),(.155,.05),(-.075,.17),(.085,.18),(-.235,.19),(.245,.21),(.0,.31),(-.165,.33),(.175,.35)]; r = random.Random(3); t0 = [13,14,18,19,22,23,26,28,29]
     for (x, y), t in zip(P, t0):
         s_ = -1 if x < 0 else 1; m = mouse((x,y,0), 1.4, r.uniform(1.0,1.2), lod=.5, whiskers=False); pa = [(x+s_*r.uniform(.75,.95), y+r.uniform(.25,.7), 0), (x+s_*.30, y+.22, 0), (x+s_*.05, y+.09, 0), (x, y, 0)]; e = mouse_run(m, pa, t-8, 1.75); ra = m.rotation_euler[2]; b = 1.35+r.uniform(-.35,.35); 
@@ -414,12 +423,12 @@ def s24(n):
     world((.04,.06,.10), .4); plane('fl', 6, 6, (0,1,0), tex_mat('Planks023B', 1.1, dark=.7)); box('w', (6,.12,2.8), (0,1.5,1.4), tex_mat('Planks013', .9, dark=.5)); box('sk', (6,.03,.12), (0,1.43,.06), tex_mat('Planks005', 1, dark=.4)); prop('3facd48d', height=1.5, loc=(-.95,1.1,0), rz=0)
     t = prop('11d8cc06', length=.115, loc=(0,0,0), rz=1.75); T = t['root']; a = avatar('Medical_Male_05', (.10,.58,0), .10); gloves(a); play(a, 'm_crouch_idle', 1, 1); dn = 11
     def fn(p, f):
-        g = smooth((f-1)/(dn-1)); u = smooth((f-dn-3)/8); z = lerp(.16,.0,g); T.location = (.02,-.02+.05*(1-g),z); T.rotation_euler = (math.radians(12*(1-g)),0,1.75); T.keyframe_insert('location', frame=f); T.keyframe_insert('rotation_euler', frame=f)
-        p.lean(16-6*u); tc = V(T.location)
+        g = smooth((f-1)/(dn-1)); u = smooth((f-dn-3)/12); z = lerp(.16,.0,g); T.location = (.02,-.02+.05*(1-g),z); T.rotation_euler = (math.radians(12*(1-g)),0,1.75); T.keyframe_insert('location', frame=f); T.keyframe_insert('rotation_euler', frame=f)
+        p.shift((0,-.10,-.10)); p.lean(52-8*smooth((f-dn-2)/16)); tc = V(T.location)
         for sd, m in (('R',-1),('L',1)):
             tg = tc+V((m*.075,.055,.055)); back = tg+V((m*.10,.20,.17)); w = tg.lerp(back, u); p.hand(sd, w, V((-m*.35,-.75,-.60)), V((m*.35,.15,-.9)), elbow=(m*.9,.2,-.1)); p.curl(sd, 16+8*u, 14)
         p.look(tc.lerp(V((0,-1.2,.35)), .15*u), .9)
-    bake(a, 1, n, fn); blink(a, [20]); droppings(16, (-.15,-.12,0), (.16,.10)); light('SPOT', (-.8,-1.1,1.3), 95, (.92,.96,1), .03, target=(0,.05,.1), spot=44, blend=.6); light('AREA', (1.0,.9,1.6), 16, (1,.7,.42), .5, target=(0,.4,.5)); dust(60, (0,0,.3), (.4,.4,.25), frames=(1,n), color=(.9,.95,1), estr=.8)
+    bake(a, 1, n, fn); blink(a, [20]); droppings(16, (-.15,-.12,0), (.16,.10)); light('SPOT', (-.8,-1.1,1.3), 170, (.92,.96,1), .03, target=(0,.12,.25), spot=62, blend=.6); light('AREA', (1.0,.9,1.6), 40, (1,.7,.42), .5, target=(0,.4,.5)); dust(60, (0,0,.3), (.4,.4,.25), frames=(1,n), color=(.9,.95,1), estr=.8)
     camera([(1,(.10,-.78,.15),(.04,.3,.30)),(n,(.04,-.62,.10),(.04,.3,.27))], 24, 3.2, shake=.006, focus=(0,-.02,.03))
 @shot(44.62, 45.82)
 def s25(n):
@@ -455,9 +464,9 @@ def s26b(n):
 def s27(n):
     """Мышь умывается и смотрит на нас: здорова."""
     dacha(1.0); sunbeam((.60,-.70,0), energy=900, r1=.40); m = mouse((.62,-.78,.005), 1.95, 1.05); mouse_sniff(m, 1, n+2, up=.55, look=[(1,25),(10,-8),(18,-20),(26,6)])
-    for f in range(1, n+3): k = .5+.5*math.sin(f*1.15); mkey(m, f, FL=(-62-34*k,20,0), FR=(-62-34*(1-k*.3),-20,0))
+    for f in range(1, n+3): k = .5+.5*math.sin(f*1.15); mkey(m, f, head=(-8+7*math.sin(f*1.15), 10*math.sin(f*.21), 5*math.sin(f*.3)), FL=(58+30*k,16,0), FR=(58+30*(1-k*.3),-16,0))
     for f in range(1, n+3): S().frame_set(f)
-    droppings(12, (.66,-.72,0), (.16,.07), seed=5); light('AREA', (.35,-1.2,.25), .5, (1,.85,.7), .2, target=(.62,-.8,.04)); dust(80, (.62,-.8,.1), (.2,.2,.1), (.0003,.0009), frames=(1,n)); camera([(1,(.70,-1.06,.055),(.622,-.79,.040)),(n,(.675,-.985,.050),(.622,-.79,.040))], 32, 3.4, shake=.0015, focus=(.625,-.83,.045))
+    droppings(12, (.66,-.72,0), (.16,.07), seed=5); light('AREA', (.42,-1.2,.25), 2.6, (1,.88,.74), .22, target=(.62,-.8,.04)); dust(80, (.62,-.8,.1), (.2,.2,.1), (.0003,.0009), frames=(1,n)); camera([(1,(.69,-1.03,.055),(.622,-.79,.038)),(n,(.665,-.955,.050),(.622,-.79,.040))], 36, 4.5, shake=.0015, focus=(.625,-.83,.045))
 @shot(48.62, 50.34)
 def s28(n):
     """Мышь уходит вдоль доски и оставляет цепочку следов."""
@@ -525,13 +534,13 @@ def s33(n):
                     if r.random() < .07: continue
                     o = link(bpy.data.objects.new('b', r.choice(bx))); o.location = (s_*(1.02+r.uniform(-.02,.03)), Y+k*.325+.12, z+.14); o.rotation_euler[2] = r.uniform(-.06,.06); o.scale = (1.1,.9,r.uniform(.9,1.35)); l = link(bpy.data.objects.new('l', lab)); l.location = (s_*.855-(.0),Y+k*.325+.12,z+.15); l.rotation_euler = (math.pi/2,0,-s_*math.pi/2)
     for i in range(10):
-        y = .6+i*2.5; f = 2+int(i*4.2); m = bsdf_mat('bulb', (1,1,1), .5, emit=(1,.80,.52), estr=0); sphere('bl', .045, (0,y,2.62), m, 14); cyl('cone', .20, .12, (0,y,2.70), bsdf_mat('shade', (.04,.10,.08), .4, .3), r2=.05, seg=24); l = light('POINT', (0,y,2.56), 0, (1,.74,.44), .05); E = m.node_tree.nodes['Principled BSDF'].inputs['Emission Strength']
+        y = .6+i*2.5; f = -5+int(i*4.6); m = bsdf_mat('bulb', (1,1,1), .5, emit=(1,.80,.52), estr=0); sphere('bl', .045, (0,y,2.62), m, 14); cyl('cone', .20, .12, (0,y,2.70), bsdf_mat('shade', (.04,.10,.08), .4, .3), r2=.05, seg=24); l = light('POINT', (0,y,2.56), 0, (1,.74,.44), .05); E = m.node_tree.nodes['Principled BSDF'].inputs['Emission Strength']
         for g, v in ((f-1,0),(f,.9),(f+1,.15),(f+2,.8),(f+3,.4),(f+4,1)): E.default_value = 14*v; E.keyframe_insert('default_value', frame=g); l.data.energy = 60*v; l.data.keyframe_insert('energy', frame=g)
     dust(160, (0,2.6,1.4), (.7,3,1.2), (.0006,.002), estr=.9, frames=(1,n)); camera([(1,(.10,-1.5,1.32),(.0,6,1.45)),(n,(-.05,3.0,1.42),(.0,12,1.42))], 25, 3.2, shake=.018, focus=(-.75,2.8,1.4))
 @shot(59.44, 62.86)
 def s34(n):
     """Рука в перчатке вынимает из ящика стекло с меткой «1959»: на просвет — ткань, и в ней оживает вирус."""
-    world((.05,.07,.09), .4); plane('tb', 5, 4, (0,.6,.75), tex_mat('Planks036B', .9, dark=.45, rough=.35)); box('bw', (8,.1,4), (0,2.8,1.6), bsdf_mat('bw', (.05,.07,.08), .7)); wd = tex_mat('Planks013', 2.5, dark=.7); X = (0,.02)
+    world((.05,.07,.09), .4); box('tb', (3,1.7,.04), (0,-.55,.73), tex_mat('Planks036B', .9, dark=.45, rough=.35), bevel=.006); box('bw', (8,.1,4), (0,2.8,1.6), bsdf_mat('bw', (.05,.07,.08), .7)); wd = tex_mat('Planks013', 2.5, dark=.7); X = (0,.02)
     for a, b, c in (((.34,.012,.055),(0,-.10,.78),0),((.34,.012,.055),(0,.14,.78),0),((.012,.25,.055),(-.17,.02,.78),0),((.012,.25,.055),(.17,.02,.78),0),((.34,.25,.008),(0,.02,.756),0)): box('bx', a, b, wd, bevel=.002)
     gl = bsdf_mat('sg', (.85,.95,.95), .04, trans=.75, alpha=.55); lb = bsdf_mat('sl', (.86,.83,.70), .8); ink = bsdf_mat('ink', (.03,.03,.06), .7); ti = bsdf_mat('tis', (.72,.16,.34), .35, emit=(.72,.12,.30), estr=.15); T = ti.node_tree; nz = T.nodes.new('ShaderNodeTexVoronoi'); nz.inputs['Scale'].default_value = 900; tc = T.nodes.new('ShaderNodeTexCoord'); T.links.new(tc.outputs['Object'], nz.inputs['Vector']); cr = T.nodes.new('ShaderNodeValToRGB'); e = cr.color_ramp.elements; e[0].position = .15; e[0].color = (.22,.03,.22,1); e[1].position = .6; e[1].color = (.90,.40,.55,1); T.links.new(nz.outputs[0], cr.inputs[0]); T.links.new(cr.outputs[0], T.nodes['Principled BSDF'].inputs['Base Color']); T.links.new(cr.outputs[0], T.nodes['Principled BSDF'].inputs['Emission Color'])
     def slide(txt=None):
@@ -543,35 +552,34 @@ def s34(n):
     for i in range(15):
         if i == 5: continue
         s_ = slide(); s_.location = (r.uniform(-.004,.004)-.05,-.075+i*.0145,.795); s_ = slide(); s_.location = (.06+r.uniform(-.004,.004),-.075+i*.0145,.795)
-    sl = slide('1959'); a = avatar('Medical_Male_03', (-.02,.66,0), 0); gloves(a, (.62,.66,.70)); play(a, 'm_idle_neutral_01', 1, loop=True); up = 20
+    sl = slide('1959'); a = avatar('Medical_Male_03', (.02,.50,0), 0); gloves(a, (.20,.42,.62)); play(a, 'm_idle_neutral_01', 1, loop=True); up = 20
     def fn(p, f):
         g = smooth((f-8)/(up)); gr = smooth((f+8)/12); t = f/FPS; c = V((-.05,-.0025,.795)).lerp(V((-.005,-.10,1.045)), g)+V((.0015*math.sin(t*3),0,.0015*math.sin(t*4.3)))*g; rz = .10*(1-g)+.05*math.sin(t*1.1)*g; M_ = Matrix.Rotation(rz, 4, 'Z')@Matrix.Rotation(math.radians(-7*g), 4, 'X'); M_.translation = c; keymat(sl, f, M_)
-        p.lean(20-9*g); tp = c+V((0,0,.042)); s0 = tp+V((-.03,.10,.10)); q = s0.lerp(tp, gr); fd = V((.38,-.55,-.62)).normalized(); w = q-fd*.158+V((-.018,.0,.028)); p.hand('R', w, fd, V((.55,.75,-.20)), elbow=(-1,.25,-.45)); p.curl('R', 24, 34)
-        for fi in '34':
-            for j, k in (('',26),('1',30)): _, f_, ac, pn = p.palm('R'); p.rot(f'R Finger{fi}{j}', Quaternion(f_.cross(pn).normalized(), math.radians(k)))
+        p.lean(24-12*g); tp = c+V((-.012,0,.034)); s0 = tp+V((-.05,.10,.10)); q = s0.lerp(tp, gr); p.pinch('R', q, V((.50,-.48,-.62)), V((.45,.80,-.25)), elbow=(-1,.25,-.45), maxlen=.50)
+        if f in (2, 20, 60): print('QA щипок', f, 'промах мм %.1f, зазор мм %.0f' % (p.err*1000, p.gap*1000), flush=True)
         p.hand('L', V((.20,.10,.835)), V((-.25,-1,-.12)), V((.9,-.2,-.2)), elbow=(1,.2,-.6)); p.curl('L', 16, 12); p.look(c, 1)
     bake(a, 1, n, fn); blink(a, [14,52]); light('SPOT', (-.05,1.3,1.5), 60, (.90,.96,1), .10, target=(0,-.1,1.03), spot=40, blend=.8); light('AREA', (.6,-.7,1.6), 9, (1,.86,.66), .5, target=(0,.1,.95)); light('AREA', (-.8,-.3,1.4), 6, (.55,.75,1), .5, target=(0,.1,1))
     camera([(1,(.12,-.48,1.12),(-.02,.02,.865),30),(int(n*.36),(.07,-.44,1.09),(-.005,-.05,1.00),32),(n,(.015,-.285,1.055),(-.003,-.10,1.045),40)], 30, 2.8, shake=.002, focus=sl)
 @shot(62.86, 66.18)
 def s35(n):
     """34 года за три секунды: солнце мечется по комнате, хозяева сменяются, мышь в углу — та же."""
-    dacha(0, day=False); K = 6; world((.20,.30,.5), .12); L = light('SPOT', (2.9,0,2), 0, (1,.74,.42), .03, target=(.4,.6,.2), spot=62, blend=.35); mo = light('AREA', (2.6,.0,1.7), 0, (.45,.62,1), 1, target=(.3,.8,.3)); fi = light('POINT', (.12,.62,.35), 0, (1,.45,.15), .15)
+    dacha(0, day=False); K = 6; world((.30,.38,.5), .30); L = light('SPOT', (2.9,0,2), 0, (1,.74,.42), .03, target=(.4,.6,.2), spot=62, blend=.35); mo = light('AREA', (2.6,.0,1.7), 0, (.45,.62,1), 1, target=(.3,.8,.3)); fi = light('POINT', (.12,.62,.35), 0, (1,.45,.15), .15)
     for f in range(0, n+2):
-        t = f/n*K; u = t%1; day = u < .62; a = u/.62; L.location = (2.2,lerp(1.5,-1.4,a if day else 0),lerp(.9,.9,a)+1.25*math.sin(math.pi*min(1,a))); L.rotation_euler = (V((.35,.75,.35))-L.location).to_track_quat('-Z','Y').to_euler(); L.data.energy = 620*math.sin(math.pi*min(1,a)) if day else 0; mo.data.energy = 7 if day else 14; fi.data.energy = 1 if day else 16*(1+.3*noise.noise(V((f*.9,0,0))))
+        t = f/n*K; u = t%1; day = u < .62; a = u/.62; L.location = (2.2,lerp(1.5,-1.4,a if day else 0),lerp(.9,.9,a)+1.25*math.sin(math.pi*min(1,a))); L.rotation_euler = (V((.35,.75,.35))-L.location).to_track_quat('-Z','Y').to_euler(); L.data.energy = 2400*math.sin(math.pi*min(1,a)) if day else 0; mo.data.energy = 46 if day else 20; fi.data.energy = 3 if day else 34*(1+.3*noise.noise(V((f*.9,0,0))))
         for o, k in ((L,'location'),(L,'rotation_euler'),(L.data,'energy'),(mo.data,'energy'),(fi.data,'energy')): o.keyframe_insert(k, frame=f)
-    P = [('Male_Adult_13','m_sit_chair_idle_neutral_01',(1.05,1.42),.15),('Female_Adult_04','f_sit_chair_idle_neutral_01',(1.35,1.42),-.1),('Male_Adult_09','m_idle_look_around_01',(.75,.75),.3),('Female_Adult_01','f_sit_chair_idle_neutral_02',(.95,1.42),.1),('Male_Adult_03','m_sit_chair_idle_neutral_02',(1.25,1.42),-.05),('Female_Adult_09','f_idle_look_around_01',(.8,.9),.5)]
+    P = [('Male_Adult_13','m_sit_chair_idle_neutral_01',(1.05,1.42),.15),('Female_Adult_04','f_sit_chair_idle_neutral_01',(1.35,1.42),-.1),('Male_Adult_09','m_idle_look_around_01',(.95,1.05),.3),('Female_Adult_01','f_sit_chair_idle_neutral_02',(.95,1.42),.1),('Male_Adult_03','m_sit_chair_idle_neutral_02',(1.25,1.42),-.05),('Female_Adult_09','f_idle_look_around_01',(.80,1.08),.5)]
     for i, (nm, c, (x, y), rz) in enumerate(P):
         a = avatar(nm, (x,y,.0 if 'sit' not in c else -.02), rz); play(a, c, 1, 1+i, speed=1.6, loop=True); f0, f1 = 1+int(i*n/K), int((i+1)*n/K)
         for o in a['meshes']:
             for f, h in ((0,True),(f0-1,True),(f0,False),(f1,False),(f1+1,True)): o.hide_render = h; o.keyframe_insert('hide_render', frame=max(0,f)) if not (f < 1 and i == 0 and f != 0) else None
             if i == 0: o.hide_render = False; o.keyframe_insert('hide_render', frame=0)
-    m = mouse((.52,-.80,.004), 2.9, 1.1); mouse_sniff(m, 1, n+2, look=[(1,0),(20,30),(34,-10),(52,35),(70,0)], rate=1.2); droppings(18, (.60,-.72,0), (.20,.08)); light('AREA', (.1,-1.2,.35), .9, (.55,.70,1), .25, target=(.52,-.8,.03))
-    camera([(1,(.66,-1.22,.115),(.72,.2,.28)),(n,(.63,-1.12,.105),(.72,.2,.30))], 25, 4.0, shake=.002, focus=(.53,-.78,.03))
+    m = mouse((.60,-.86,.004), 2.7, 1.1); mouse_sniff(m, 1, n+2, look=[(1,0),(20,30),(34,-10),(52,35),(70,0)], rate=1.2); droppings(18, (.60,-.72,0), (.20,.08)); light('AREA', (.1,-1.2,.35), 2.2, (.75,.82,1), .25, target=(.52,-.8,.03))
+    camera([(1,(.70,-1.26,.120),(.80,.2,.37)),(n,(.68,-1.18,.110),(.80,.2,.39))], 22, 5.6, shake=.002, focus=(.62,-.84,.03))
 @shot(66.18, 67.62)
 def s36(n):
     """Темнота. Мышь выходит на лунный свет. Глаза блестят."""
-    dacha(0, day=False); world((.02,.035,.08), .35); light('SPOT', (1.9,-1.8,1.3), 110, (.55,.72,1), .03, target=(.60,-.80,.02), spot=17, blend=.4); light('AREA', (.35,-1.15,.35), .22, (.6,.75,1), .10, target=(.60,-.8,.04)); m = mouse((.60,-.70,.004), 1.72, 1.1); e = mouse_run(m, [(.585,-.62,.004),(.597,-.70,.004),(.602,-.79,.004)], -8, .22, 3, hop=.001); m.rotation_euler[2] = 1.72; m.keyframe_insert('rotation_euler', frame=e+4); mouse_sniff(m, e+1, n+2, look=[(e,0),(e+10,-6),(n,4)]); dust(60, (.60,-.8,.10), (.12,.12,.09), (.00025,.0008), (.6,.75,1), 1.0, (1,n))
-    camera([(1,(.635,-1.02,.050),(.600,-.80,.040)),(n,(.622,-.935,.046),(.601,-.80,.042))], 40, 3.2, shake=.0012, focus=(.60,-.862,.040))
+    dacha(0, day=False); world((.02,.035,.08), .35); light('SPOT', (1.9,-1.8,1.3), 260, (.55,.72,1), .03, target=(.60,-.80,.02), spot=17, blend=.4); light('AREA', (.35,-1.15,.35), .7, (.6,.75,1), .10, target=(.60,-.8,.04)); m = mouse((.60,-.70,.004), 1.72, 1.1); e = mouse_run(m, [(.585,-.62,.004),(.597,-.70,.004),(.602,-.79,.004)], -8, .22, 3, hop=.001); m.rotation_euler[2] = 1.72; m.keyframe_insert('rotation_euler', frame=e+4); mouse_sniff(m, e+1, n+2, look=[(e,0),(e+10,-6),(n,4)]); dust(60, (.60,-.8,.10), (.12,.12,.09), (.00025,.0008), (.6,.75,1), 1.0, (1,n))
+    camera([(1,(.640,-1.06,.052),(.600,-.80,.038)),(n,(.624,-.985,.048),(.601,-.80,.042))], 42, 13, shake=.0012, focus=(.602,-.835,.040))
 @shot(67.62, 70.86)
 def s37(n):
     """Лайнер в сумерках: огни кают, тяжёлая волна, камера идёт над водой."""
@@ -589,7 +597,7 @@ def s37(n):
     print('окон', cnt, flush=True)
     for y in range(-40,45,12): light('POINT', (0,y,17.5), 260, (1,.75,.45), .5).parent = R
     for f in range(0, n+2): t = f/FPS; R.location = (-6,58+t*4.6,-1.5+.35*math.sin(t*.9)); R.rotation_euler = (math.radians(.7*math.sin(t*.8)),math.radians(1.1*math.sin(t*.62+1)),math.radians(8)); R.keyframe_insert('location', frame=f); R.keyframe_insert('rotation_euler', frame=f)
-    camera([(1,(54,-26,5.0),(-2,60,11)),(n,(40,-12,10.5),(-2,70,10))], 25, None, shake=.35)
+    camera([(1,(56,-34,5.0),(-9,44,13)),(n,(46,-26,10.5),(-9,52,12))], 29, None, shake=.35)
 @shot(70.86, 73.00)
 def s38(n):
     """Каюта: пассажирка кашляет у иллюминатора, за стеклом качается море."""
@@ -599,11 +607,152 @@ def s38(n):
     for i in range(N_): bm.faces.new((a[i], b[i], b[(i+1)%N_], a[(i+1)%N_]))
     me = bpy.data.meshes.new('wp'); bm.to_mesh(me); bm.free(); link(bpy.data.objects.new('wp', me)); me.materials.append(wl); br = bsdf_mat('brass', (.62,.42,.16), .25, 1); bpy.ops.mesh.primitive_torus_add(major_radius=r0+.02, minor_radius=.032, location=(xc,1.31,zc), rotation=(math.pi/2,0,0), major_segments=64); bpy.context.object.data.materials.append(br); bpy.ops.object.shade_smooth()
     for i in range(8): sphere('bt', .012, (xc+(r0+.028)*math.cos(i*.785),1.275,zc+(r0+.028)*math.sin(i*.785)), br, 10)
-    glow = plane('sky', 16, 9, (0,9,3.2), rot=(math.pi/2,0,0)); gm = bpy.data.materials.new('g'); gm.use_nodes = True; q = gm.node_tree; q.nodes.clear(); tc = q.nodes.new('ShaderNodeTexCoord'); sx = q.nodes.new('ShaderNodeSeparateXYZ'); q.links.new(tc.outputs['UV'], sx.inputs[0]); cr = q.nodes.new('ShaderNodeValToRGB'); e = cr.color_ramp.elements; e[0].position = .28; e[0].color = (1.0,.38,.14,1); e[1].position = .8; e[1].color = (.07,.13,.30,1); x = e.new(.45); x.color = (.55,.30,.32,1); q.links.new(sx.outputs[1], cr.inputs[0]); E = q.nodes.new('ShaderNodeEmission'); q.links.new(cr.outputs[0], E.inputs[0]); E.inputs[1].default_value = 1.3; O = q.nodes.new('ShaderNodeOutputMaterial'); q.links.new(E.outputs[0], O.inputs[0]); glow.data.materials.append(gm); sea = ocean(16, 9, 1, 1+n/FPS*1.4, 1, n, .35, 6, rep=1); sea.location = (0,9.6,1.0)
+    glow = plane('sky', 16, 9, (0,9,3.2), rot=(math.pi/2,0,0)); gm = bpy.data.materials.new('g'); gm.use_nodes = True; q = gm.node_tree; q.nodes.clear(); tc = q.nodes.new('ShaderNodeTexCoord'); sx = q.nodes.new('ShaderNodeSeparateXYZ'); q.links.new(tc.outputs['UV'], sx.inputs[0]); cr = q.nodes.new('ShaderNodeValToRGB'); e = cr.color_ramp.elements; e[0].position = .28; e[0].color = (1.0,.38,.14,1); e[1].position = .8; e[1].color = (.07,.13,.30,1); x = e.new(.45); x.color = (.55,.30,.32,1); q.links.new(sx.outputs[1], cr.inputs[0]); E = q.nodes.new('ShaderNodeEmission'); q.links.new(cr.outputs[0], E.inputs[0]); E.inputs[1].default_value = 1.3; O = q.nodes.new('ShaderNodeOutputMaterial'); q.links.new(E.outputs[0], O.inputs[0]); glow.data.materials.append(gm); sea = ocean(16, 9, 1, 1+n/FPS*1.4, 1, n, .35, 6, rep=1); sea.location = (0,9.6,1.0); bs = sea.data.materials[0].node_tree.nodes['Principled BSDF']; bs.inputs['Specular IOR Level'].default_value = .12; bs.inputs['Base Color'].default_value = (.018,.075,.115,1); bs.inputs['Roughness'].default_value = .3
     for f in range(0, n+2): t = f/FPS; z = .22*math.sin(t*1.5); sea.location.z = 1.0+z; sea.rotation_euler[1] = .05*math.sin(t*1.5+.6); glow.location.z = 3.2+z; [o.keyframe_insert(k, frame=f) for o, k in ((sea,'location'),(sea,'rotation_euler'),(glow,'location'))]
     a = avatar('Female_Adult_04', (.12,.62,0), .35); play(a, 'f_idle_cough_01', 1, .55); bake(a, 1, n, lambda p, f: p.lean(4+3*max(0,math.sin(f/FPS*9))*(8 < f < 40))); S().frame_set(1); face(a, AK_25_JawOpen=[(1,.05),(9,.12),(12,.40),(15,.12),(19,.45),(23,.12),(28,.38),(32,.08),(n,.12)], AK_09_EyeBlinkLeft=[(1,.1),(10,.3),(12,.95),(24,.95),(34,.35)], AK_10_EyeBlinkRight=[(1,.1),(10,.3),(12,.95),(24,.95),(34,.35)])
-    light('AREA', (xc,1.9,1.6), 34, (1,.52,.26), .6, target=(.2,.3,1.3)); light('POINT', (1.2,.9,1.75), 14, (1,.72,.42), .08); sh = cyl('sh', .10, .17, (1.2,.9,1.76), bsdf_mat('shd', (1,.8,.55), .8, emit=(1,.66,.35), estr=1.6), r2=.07); light('AREA', (.9,-1.2,1.9), 9, (.55,.70,1), .8, target=(.1,.6,1.4))
-    camera([(1,(.38,-.98,1.52),(-.02,.8,1.40)),(n,(.28,-.72,1.55),(-.02,.8,1.45))], 25, 2.6, shake=.018, focus=(.12,.55,1.5))
+    light('AREA', (xc,1.9,1.6), 34, (1,.52,.26), .6, target=(.2,.3,1.3)); light('POINT', (1.2,.9,1.75), 14, (1,.72,.42), .08); sh = cyl('sh', .10, .17, (1.2,.9,1.76), bsdf_mat('shd', (1,.8,.55), .8, emit=(1,.66,.35), estr=1.6), r2=.07); light('AREA', (.9,-1.2,1.9), 26, (.62,.74,1), .8, target=(.1,.6,1.4)); light('AREA', (-1.2,-.6,1.7), 12, (1,.62,.36), .5, target=(.1,.6,1.4))
+    camera([(1,(.34,-.86,1.50),(-.03,.8,1.42)),(n,(.26,-.60,1.53),(-.03,.8,1.47))], 27, 2.8, shake=.018, focus=(.12,.55,1.5))
+# ============================================================ РОССИЯ
+@shot(73.00, 76.30)
+def s39(n):
+    """Весенняя дача на рассвете: камера поднимается из травы над забором."""
+    fence(-9, 9, -8.2, gap=(.9,2.3)); yard(8, 116); dust(90, (1,-7,1.2), (3,2,1), (.003,.008), (1,.85,.55), .5, (1,n), (.05,0,.03), .2, floor=False)
+    camera([(1,(3.3,-11.4,.42),(.9,-2,1.15)),(int(n*.45),(2.6,-10.6,1.25),(.4,-1,1.6)),(n,(.6,-9.4,2.35),(-.1,0,1.85))], 24, None, shake=.02)
+@shot(76.30, 77.90)
+def s40(n):
+    """Рыжая полёвка на ступеньке крыльца: нюхает и ныряет в сторону."""
+    yard(10, 124, n_grass=2400); m = mouse((1.52,-3.99,.112), 1.30, 1.05); retint(m, (1.12,.78,.58)); mouse_sniff(m, 1, 27, look=[(1,-24),(9,16),(18,28),(25,-10)], up=.12); mouse_run(m, [(1.52,-3.99,.112),(1.47,-4.02,.112),(1.30,-3.98,.112),(.92,-3.93,.112)], 28, 1.0, f1=n+2, hop=.004); droppings(9, (1.62,-3.98,0), (.14,.05), z=.1125)
+    light('AREA', (1.1,-4.6,.6), 2.4, (1,.90,.76), .3, target=(1.5,-4,.13)); camera([(1,(1.68,-4.46,.200),(1.51,-3.97,.152)),(n,(1.62,-4.36,.182),(1.50,-3.97,.150))], 42, 6.3, shake=.003, focus=(1.515,-4.03,.14))
+# ============================================================ ПРАВИЛА
+@shot(77.90, 79.10)
+def s41(n):
+    """Метла замирает. Он поднимает глаза прямо в объектив."""
+    dacha(1.0); sunbeam((.55,-.35,.35), energy=1300, r1=.55, strength=.25); man = avatar('Male_Adult_05', (.62,.30,.004), 0); play(man, 'm_idle_neutral_01', 1, loop=True); br = broom(1.38); cm = V((.72,-1.05,1.42))
+    T = [0]
+    for f in range(1, n+4): T.append(T[-1]+(1-smooth((f-3)/9))/FPS)
+    g = lambda f: smooth((f-7)/9)
+    bake(man, 1, n, sweep_fn(man, br, (.62,.30,.004), 0, .92, .34, lambda f: 22-11*g(f), t_off=.12, reach=.70, slow=lambda f: T[max(0,int(f))], look=lambda f: V((.62,-.45,.05)).lerp(cm, g(f)))); blink(man, [9]); face(man, AK_25_JawOpen=[(1,.03),(n,.03)])
+    light('AREA', (.9,-1.5,1.7), 7, (1,.9,.78), .6, target=(.62,.1,1.4)); dust(160, (.6,-.2,1.0), (.6,.5,.6), (.0005,.0014), frames=(1,n)); camera([(1,(.84,-1.42,1.30),(.62,.10,1.20)),(n,(.74,-.94,1.44),(.62,.10,1.43))], 29, 2.4, shake=.006, focus=(.62,.0,1.50))
+@shot(79.10, 80.35)
+def s42(n):
+    """Распахивает окно: воздух и свет врываются, занавески взлетают, пыль уносит наружу."""
+    sky(16, 24, .15, 1.0, 1.4); wd = tex_mat('Planks013', .9, dark=.9); wh = bsdf_mat('sashw', (.84,.82,.76), .45); gl = bsdf_mat('sg', (.8,.9,.95), .03, trans=.7, alpha=.3); W_, Z0, Z1, Y = .52, 1.0, 2.02, 1.10
+    for sz, lc in (((2.0,.12,2.6),(-W_-1.0,Y,1.3)),((2.0,.12,2.6),(W_+1.0,Y,1.3)),((2*W_,.12,Z0),(0,Y,Z0/2)),((2*W_,.12,.6),(0,Y,Z1+.3))): box('w', sz, lc, wd)
+    for s_ in (1,-1): box('wl', (.12,4.2,2.6), (s_*1.75,-.9,1.3), wd)
+    plane('f', 5, 6, (0,-.8,0), tex_mat('Planks023B', 1.0, dark=.8)); plane('c', 5, 6, (0,-.8,2.6), wd, rot=(math.pi,0,0)); box('sill', (1.25,.26,.04), (0,Y-.12,Z0-.0), wh, bevel=.006)
+    for sz, lc in (((.09,.04,1.2),(-W_-.04,Y-.07,1.51)),((.09,.04,1.2),(W_+.04,Y-.07,1.51)),((1.22,.04,.10),(0,Y-.07,Z1+.05))): box('nl', sz, lc, wh, bevel=.006)
+    terrain('g', 90, 90, tex_mat('Grass004', .6, tint=(.95,1,.72), dark=.75), .3, .1, loc=(0,30,-.7), seed=3); r = random.Random(4)
+    for i in range(15): birch(r.uniform(-9,9), r.uniform(6,18), r.uniform(8,12), .13, i, z=-.7)
+    S_ = []; op = lambda f: 1.75*smooth((f-5.5)/6)*(1-math.exp(-max(0,f-5.5)/6.5))*(1-.10*math.exp(-max(0,f-7)/9)*math.sin(max(0,f-7)*.5))
+    for s_ in (1,-1):
+        e = empty('sash', (s_*W_,Y+.03,(Z0+Z1)/2)); H = Z1-Z0-.02; wd_ = W_-.01
+        for sz, lc in (((wd_,.04,.055),(-s_*wd_/2,0,H/2-.03)),((wd_,.04,.055),(-s_*wd_/2,0,-H/2+.03)),((.055,.04,H),(-s_*.03,0,0)),((.055,.04,H),(-s_*(wd_-.03),0,0)),((wd_,.03,.03),(-s_*wd_/2,0,.18))): o = box('sf', sz, lc, wh, bevel=.004); o.parent = e
+        o = box('gg', (wd_-.09,.005,H-.10), (-s_*wd_/2,0,0), gl); o.parent = e; o = cyl('hd', .008, .09, (-s_*(wd_-.03),-.045,-.12), bsdf_mat('brs', (.6,.42,.16), .3, 1), seg=12); o.parent = e; S_.append(e)
+        for f in range(0, n+2): e.rotation_euler[2] = -s_*op(f); e.keyframe_insert('rotation_euler', frame=f)
+    cl = cloth_mat()
+    for s_ in (1,-1):   # занавески: сетка, ветер считается по кадрам
+        o = plane('cur', .42, 1.15, (0,0,0), cl, sub=30); o.location = (s_*(W_+.02),Y-.13,1.52); o.rotation_euler = (math.pi/2,0,0); base = [v.co.copy() for v in o.data.vertices]; o.shape_key_add(name='b')
+        for f in range(0, n+2, 2):
+            k = o.shape_key_add(name=f'k{f}'); g = smooth((f-9)/9); t = f/FPS
+            for i, p in enumerate(base):
+                h = (.575-p.y)/1.15; fold = .022*math.sin(p.x*75+s_); w = g*(h**1.4)*(.34+.10*math.sin(t*7+p.x*6+s_)); k.data[i].co = V((p.x+s_*0+g*h*.05*math.sin(t*6+h*4), p.y+w*.22, p.z+fold*(1-.5*g*h)+w+.03*g*h*math.sin(h*9-t*13)))
+            for q, v in ((f-2,0),(f,1),(f+2,0)): k.value = v; k.keyframe_insert('value', frame=q)
+        for fc in fcurves(o.data.shape_keys):
+            for k in fc.keyframe_points: k.interpolation = 'LINEAR'
+        [setattr(p, 'use_smooth', True) for p in o.data.polygons]
+    a = avatar('Male_Adult_05', (0,.55,0), math.pi); play(a, 'm_idle_neutral_01', 1, loop=True)
+    def fn(p, f):
+        g = smooth((f-5)/7)*(1-smooth((f-15)/10)); u = smooth((f-14)/9); p.shift((0,.13*g,-.02*g)); p.lean(9*g+2)
+        for sd, m in (('L',-1),('R',1)):
+            th = op(min(f,9)); hd = V((m*W_-m*(W_-.04)*math.cos(th), Y+.03+(W_-.04)*math.sin(th)-.05, 1.39)); w = hd+V((m*.035,-.115,-.02)); rs = p.pos('Pelvis')+V((m*.33,.10,-.02)); q = w.lerp(rs, u); p.hand2(sd, q, (V((-m*.15,1,.25)), V((m*.6,.1,-.8))), (V((0,.35,-1)), V((0,1,.35))), u, elbow=p.rootq.inverted()@V((m*.9,-.2,-.6))); p.curl(sd, 34-14*u, 20)
+        p.look(V((0,4,1.5+.35*u)), .8)
+    bake(a, 1, n, fn); dust(240, (0,.2,1.4), (.7,.8,.6), (.0006,.0018), frames=(1,n), drift=(0,.38,.02), swirl=.08, estr=1.6)
+    L_ = light('AREA', (0,2.4,2.1), 60, (1,.90,.74), 1.4, target=(0,0,1.1)); ease(L_.data, 'energy', [(1,60),(8,60),(17,330)]); shaft(V((0,1.35,1.9)), V((-.15,-1.0,.2)), .30, .62, (1,.86,.62), .12); light('AREA', (-.9,-1.9,2.0), 46, (.80,.88,1), 1.0, target=(0,.5,1.2)); light('AREA', (1.4,-.6,1.6), 40, (1,.75,.5), .7, target=(0,.5,1.4))
+    camera([(1,(-.86,-1.30,1.52),(.10,.9,1.44)),(n,(-.66,-.98,1.54),(.10,.9,1.48))], 24, 3.6, shake=.010, focus=(0,.6,1.5))
+@shot(80.35, 81.45)
+def s42b(n):
+    """Уходит из дома на полчаса: окно и дверь нараспашку."""
+    yard(14, 118, win_open=True, door=1.75, n_grass=3000); a = avatar('Male_Adult_05', (0,0,0), 0); walk(a, 'm_walk_neutral_01', 1, n, (1.42,-5.0,.02), 0, 1.05, t0=.3); bake(a, 1, n, lambda p, f: p.look(p.pos('Head')+V((-.25,-1,.05)), .6)); blink(a, [15])
+    light('AREA', (3.4,-9,2.6), 60, (1,.88,.70), 1.5, target=(1.4,-5.6,1.2)); camera([(1,(.65,-8.75,1.25),(1.25,-4,1.50)),(n,(.70,-9.55,1.32),(1.36,-4,1.50))], 27, 5.6, shake=.02, focus=a['root'])
+@shot(81.45, 83.15)
+def s43(n):
+    """Надевает маску, показывает перчатки."""
+    dacha(1.1); sunbeam((.55,.05,1.3), src=(2.9,-.5,2.2), energy=420, r1=.30, strength=.10); a = avatar('Male_Adult_05', (.62,.30,.004), .12); gloves(a); play(a, 'm_idle_neutral_01', 1, loop=True); mk = fit_mask(mask(), a)
+    def fn(p, f):
+        g = smooth((f-1)/11); u = smooth((f-17)/9); t = f/FPS; p.lean(3-2*g); p.look(p.pos('Head')+V((.14,-1,-.12+.10*u)), .9); h = p.pos('Head'); F = headM(p, MASK); st = Matrix.Translation(h+V((.02,-.24,-.20)))@Matrix.Rotation(-.7,4,'X'); lq, qq, _ = st.decompose(); l2, q2, _ = F.decompose(); M_ = lq.lerp(l2, g).to_4d() if False else Matrix.Translation(lq.lerp(l2, g))@qq.slerp(q2, g).to_matrix().to_4x4(); keymat(mk, f, M_)
+        for sd, m in (('L',1),('R',-1)):
+            e = M_@V((m*.072,.0,.0)); w = e+V((m*.055,-.035,-.135)); fd = V((-m*.28,.18,1)); ac = V((m*.15,-.9,.2)); ch = h+V((m*.155,-.27,-.17+.012*math.sin(t*4+m))); w2 = w.lerp(ch, u); p.hand2(sd, w2, (fd, ac), (V((-m*.10,.10,1)), V((-m*.95,.25,0))), u, elbow=(m*.7,.1,-1)); fl = .5+.5*math.sin((f-24)*.62); p.curl(sd, lerp(22, 6+46*fl, u), lerp(18, 8+22*fl, u))
+    bake(a, 1, n, fn); blink(a, [13,34]); light('AREA', (.1,-1.3,1.8), 11, (.85,.92,1), .7, target=(.62,.2,1.5)); light('AREA', (1.5,-.7,1.6), 8, (1,.8,.55), .5, target=(.62,.2,1.5)); dust(90, (.6,-.1,1.45), (.4,.4,.3), (.0004,.0011), frames=(1,n), estr=.8)
+    camera([(1,(.70,-.80,1.52),(.63,.1,1.46)),(n,(.64,-.90,1.50),(.62,.1,1.44))], 33, 3.6, shake=.004, focus=(.63,.08,1.52))
+@shot(83.15, 84.40)
+def s44(n):
+    """Раствор хлорки: три залпа из распылителя, капли накрывают следы."""
+    dacha(1.0); sunbeam((.60,-.70,0), energy=800, r1=.40, strength=.12); droppings(22, (.60,-.80,0), (.10,.06), seed=6, size=.0052); a = avatar('Male_Adult_05', (.70,-.02,.004), .12); gloves(a); play(a, 'm_crouch_idle', 1, 1); mk = fit_mask(mask(), a); b = prop('1611833f', height=.26, loc=(0,0,0)); R = b['root']; hits = (6,15,24)
+    lb = box('lb', (.074,.074,.07), (0,0,.085), bsdf_mat('lbl', (.05,.30,.62), .5), bevel=.004); lb.parent = R; cr = [f for f in hits]
+    def fn(p, f):
+        kick = max(0, *[math.exp(-(f-h)/2.2) if f >= h else 0 for h in cr]); p.shift((-.03,-.05,-.05)); p.lean(27, -14); tc = V((.62,-.80,.0)); N0 = V((.315,-.700,.335))+V((-.008,0,.003))*kick; nz = (tc-N0).normalized(); ax = V((0,0,1)); ax = (ax-nz*ax.dot(nz)).normalized(); Y_ = ax.cross(-nz); M_ = Matrix((-nz, Y_, ax)).transposed().to_4x4(); M_ = Matrix.Translation(N0)@M_@Matrix.Rotation(.07*kick, 4, 'Y')@Matrix.Translation(V((.052,0,-.250))); keymat(R, f, M_)
+        p.grip('R', M_@V((.004,0,.172)), -ax, nz+Y_*.20, elbow=(-1,.35,-.15), curl=48+10*kick, thumb=45, off=.030, reach=.075); p.hand('L', V((.95,-.36,.34)), V((-.1,-1,-.3)), V((.9,-.2,.1)), elbow=(1,.2,-.3)); p.curl('L', 25, 15); p.look(tc, .95)
+        keymat(mk, f, headM(p, MASK)); fn.noz = N0
+    bake(a, 1, n, fn); [spray(fn.noz, (.62,-.80,.006), h, 210, i) for i, h in enumerate(hits)]; [dustcloud((.44,-.74,.22), h, .02, .13, 13, 16, seed=i, drift=(.55,-.2,-.50), color=(.9,.96,1)) for i, h in enumerate(hits)]; r = random.Random(3); puddle((.63,-.80), [(.63+r.gauss(0,.065), -.80+r.gauss(0,.034), r.uniform(.016,.040)) for _ in range(26)], [(hits[0]+3,3.2),(hits[0]+8,1.7),(hits[1]+3,1.6),(hits[1]+8,1.0),(hits[2]+3,.95),(hits[2]+9,.50)], seed=2); light('AREA', (.2,-1.2,.7), 5, (.9,.95,1), .4, target=(.62,-.6,.2)); light('AREA', (1.3,-.8,1.0), 7, (1,.85,.65), .5, target=(.65,-.4,.4))
+    camera([(1,(.55,-1.52,.200),(.49,-.52,.250)),(n,(.54,-1.44,.175),(.49,-.52,.235))], 24, 5.0, shake=.004, focus=(.56,-.72,.12))
+@shot(84.40, 85.75)
+def s44b(n):
+    """Пять минут ожидания: раствор пенится, солнце ползёт по полу."""
+    dacha(.8); src = [(2.0,.4,1.0),(1.4,-.2,1.9),(1.4,-1.5,1.4)]; l = light('SPOT', src[0], 420, (1,.80,.52), .03, target=(.6,-.8,0), spot=34, blend=.4)
+    for f in range(0, n+2):
+        t = f/n; p = V(src[0]).lerp(V(src[1]), smooth(t*2)) if t < .5 else V(src[1]).lerp(V(src[2]), smooth(t*2-1)); l.location = p; l.rotation_euler = (V((.6,-.82,0))-p).to_track_quat('-Z','Y').to_euler(); l.keyframe_insert('location', frame=f); l.keyframe_insert('rotation_euler', frame=f)
+    droppings(13, (.60,-.82,0), (.050,.030), seed=7, size=.0056); r = random.Random(3); puddle((.60,-.82), [(.60+r.gauss(0,.045), -.82+r.gauss(0,.024), r.uniform(.012,.030)) for _ in range(26)], [(1,.62),(n,.46)], (.34,.20), seed=4); wm = bsdf_mat('foam', (.92,.96,1), .05, alpha=.16, coat=1)
+    for i in range(170):
+        x, y = .60+r.gauss(0,.026), -.82+r.gauss(0,.017); s = r.uniform(.0005,.0019); o = sphere('bub', 1, (x,y,.0055+s*.3), wm, 12); f0 = r.uniform(-20,n); T = r.uniform(9,26)
+        for f, k in ((f0,0),(f0+T*.35,.8),(f0+T,1.15),(f0+T+1,0)): o.scale = (s*k,)*3; o.keyframe_insert('scale', frame=f)
+    light('AREA', (.35,-1.05,.25), .8, (.8,.9,1), .15, target=(.6,-.82,0)); dust(70, (.60,-.8,.05), (.08,.08,.04), (.0002,.0006), frames=(1,n), estr=.8); camera([(1,(.640,-.995,.060),(.600,-.815,.004)),(n,(.612,-.960,.048),(.600,-.815,.004))], 36, 5.6, focus=(.600,-.825,.006))
+@shot(85.75, 87.80)
+def s45(n):
+    """И только потом тряпка: ведёт рукой, за ней остаётся чистый блестящий пол."""
+    dacha(1.1); sunbeam((.60,-.70,0), energy=900, r1=.45, strength=.05); ds = droppings(24, (.62,-.80,0), (.20,.06), seed=6, size=.0052); W = []; a = avatar('Male_Adult_05', (.62,.0,-.26), .02); gloves(a); only(a, ('R UpperArm','R Forearm','R ForeTwist','R Hand','R Finger')); play(a, 'm_crouch_idle', 1, 1); rg = rag((.95,.62,.12)); px = {}
+    def pos(f): t = (f-1)/FPS; s_ = math.sin(t*2*math.pi/1.55-.9); return V((.62+.125*s_, -.79-.018*math.cos(t*2*math.pi/1.55*2-.9), .006)), math.cos(t*2*math.pi/1.55-.9)
+    def fn(p, f):
+        c, v = pos(f); px[f] = c; p.shift((.02*v,-.03,-.06), feet=False); p.lean(50, -7*(c.x-.62)/.2, 3*v); p.reach('R', c+V((.012,.088,.058)), .49); keymat(rg, f, Matrix.Translation(c)@Matrix.Rotation(.10-.30*(c.x-.62)/.2, 4, 'Z')@Matrix.Rotation(-.06*v, 4, 'Y')@Matrix.Diagonal((1-.12*abs(v),1,1+.35*abs(v),1)))
+        p.hand('R', c+V((.012,.088,.058)), V((.05,-1,-.36)), V((.97,.05,.10)), elbow=(-1,.35,-.05)); p.curl('R', 7, 6); p.look(c+V((0,-.05,0)), .95)
+    bake(a, 1, n, fn)
+    for o in ds+W:   # исчезают ровно в тот момент, когда их накрыла тряпка
+        k = o.scale.copy(); hit = next((f for f in range(1, n+2) if abs(px[f].x-o.location.x) < .055), None)
+        if hit: o.keyframe_insert('scale', frame=max(0,hit-1)); o.scale = k*.001; o.keyframe_insert('scale', frame=hit)
+    r = random.Random(4); xe = []; m_ = 0
+    for f in range(0, n+3): m_ = max(m_, px.get(f, px[1]).x+.055); xe.append((f, m_))
+    puddle((.64,-.80), [(.66+r.uniform(-.17,.17), -.80+r.gauss(0,.034), r.uniform(.018,.040)) for _ in range(34)], [(1,.5)], (.60,.28), wipe=xe, seed=6)
+    light('AREA', (.1,-1.3,.8), 6, (.85,.93,1), .5, target=(.62,-.6,.2)); light('AREA', (1.5,-.9,1.1), 9, (1,.86,.66), .5, target=(.65,-.4,.4)); dust(60, (.6,-.7,.3), (.4,.3,.2), (.0003,.0009), frames=(1,n), estr=.7)
+    camera([(1,(.56,-1.32,.58),(.63,-.765,.02)),(n,(.61,-1.24,.52),(.63,-.765,.02))], 44, 6.3, shake=.004, focus=(.62,-.78,.03))
+# ============================================================ ФИНАЛ
+def carry(p, br, sgn=-1, face=0, tilt=.16):
+    """Несёт метлу в руке у бедра, прутьями вниз."""
+    fw = p.side((0,-1,0)); P_ = p.pos('Pelvis')+p.side((-.30,-.17,.12)); ax = (V((0,0,1))-fw*tilt+p.side((-.10,0,0))).normalized(); L = br['len']; tip = P_-ax*(L*.62); tip.z = max(tip.z, .06); broom_pose(br, p.f, tip, (P_-tip).normalized(), 0); ax = (P_-tip).normalized(); p.grip('R', P_, -ax, fw+p.side((.5,0,0)), elbow=(-.8,.7,-.6))
+@shot(87.80, 90.05)
+def s46(n):
+    """Хозяин с метлой идёт к закрытой даче — мы за его спиной."""
+    yard(6, 118, n_grass=3400); a = avatar('Male_Adult_05', (0,0,0), math.pi); br = broom(1.38); walk(a, 'm_walk_neutral_01', 1, n, (1.62,-8.6,.02), math.pi, 1.0, t0=.2); bake(a, 1, n, lambda p, f: (carry(p, br), p.look(V((1.5,-2.4,1.7)), .5)))
+    light('AREA', (3.6,-9,2.4), 40, (1,.85,.62), 1.5, target=(1.5,-7,1.2)); camera([(1,(2.55,-11.9,.95),(1.1,-3,1.55)),(n,(2.25,-9.3,1.25),(1.2,-2,1.62))], 24, 6, shake=.02, focus=a['root'])
+@shot(90.05, 92.66)
+def s47(n):
+    """Из темноты дома: дверь распахивается, на пороге он с метлой — а на полу мышь и следы. Кадр смыкается с первым."""
+    sky(9, 192, .20, 1.0, 1.8); h = log_house((0,0,0)); dh = bpy.data.objects[h['door']]; terrain('g', 90, 90, tex_mat('Grass004', .6, tint=(.95,1,.72), dark=.7), .3, .1, flat=lambda x, y: smooth((abs(y)-7)/5), seed=3); r = random.Random(4); grass(1500, (-3,6,-13,-4.3), lambda x, y: abs(x-1.55) < .5, .22)
+    for i in range(12): birch(r.uniform(-5,8), r.uniform(-20,-11), r.uniform(8,12), .13, i)
+    zf_ = .3965; plane('fl', 5.4, 4.4, (0,0,zf_-.001), tex_mat('Planks023B', 1.0, dark=.8, bump=1.2)); plane('ceil', 6, 5, (0,0,2.95), tex_mat('Planks013', .9, dark=.5), rot=(math.pi,0,0))
+    for o in h.children:
+        if o.name.split('.')[0] == 'g': o.hide_render = True
+    o0 = 6
+    for f in range(0, n+2): u = max(0, f-o0)/FPS; dh.rotation_euler[2] = 1.72*smooth(u/.30)*(1-math.exp(-u*3.4))*(1+.05*math.sin(u*9)*math.exp(-u*3)); dh.keyframe_insert('rotation_euler', frame=f)
+    a = avatar('Male_Adult_05', (1.55,-3.02,.38), math.pi); br = broom(1.38); play(a, 'm_idle_neutral_01', 1, loop=True)
+    def fn(p, f):
+        fw = p.side((0,-1,0)); P_ = V((1.24,-2.80,1.20)); tip = V((1.16,-2.72,.44)); ax = (P_-tip).normalized(); broom_pose(br, f, tip, ax, 0); k = smooth((f-22)/12); p.lean(3+7*k); p.grip('L', P_, -ax, fw+p.side((-.5,0,0)), elbow=(.8,.6,-.6)); g = smooth((f-o0)/9)*(1-smooth((f-o0-12)/12)); hd = V((1.86,-2.76,1.36)).lerp(V((1.82,-2.68,1.36)), g); p.hand('R', p.pos('R Hand').lerp(hd, g), fw+V((0,0,.1)), V((0,0,-1)), elbow=(-.9,.2,-.6), w=1); p.look(V((1.40,-.5,.42)).lerp(V((1.5,2,1.3)), 1-k), .85)
+    bake(a, 1, n, fn); m = mouse((1.655,-.50,zf_), -.30, 1.15); mouse_sniff(m, 1, n+2, look=[(1,0),(8,26),(22,30),(34,-10),(44,-34),(n,-30)], up=.15, rate=1.2); droppings(34, (1.50,-.55,0), (.32,.16), seed=11, z=zf_+.001, size=.0052); droppings(8, (1.45,-.36,0), (.10,.03), seed=14, z=zf_+.001, size=.0055)
+    s1 = shaft(V((1.55,-2.2,1.75)), V((1.45,.1,.42)), .42, .55, (1,.84,.56), 0); mt = s1.data.materials[0] if getattr(s1,'data',None) else None
+    if mt:
+        for nd in mt.node_tree.nodes:
+            for q in nd.inputs:
+                if q.name == 'Strength' and not q.links: [(setattr(q,'default_value',v), q.keyframe_insert('default_value', frame=f)) for f, v in ((o0,0),(o0+4,.10),(o0+20,.26))]
+    dust(300, (1.5,-1.0,.9), (.6,.9,.5), (.0005,.0017), frames=(1,n), drift=(0,.10,.03), swirl=.15, estr=1.5, floor=False); K = light('AREA', (1.55,-2.55,1.5), 0, (1,.86,.62), 1.0, target=(1.45,0,.4)); ease(K.data, 'energy', [(o0,0),(o0+16,34)]); light('AREA', (.6,.4,1.2), 1.6, (.5,.65,1), .6, target=(1.4,-.6,.42))
+    camera([(1,(1.62,.10,.480),(1.50,-1.6,.74)),(n,(1.56,-.10,.455),(1.50,-1.6,.70))], 23, 5.6, shake=.004, focus=(1.66,-.50,.42))
 if __name__ == '__main__':
     name = sys.argv[1]; mode = sys.argv[2] if len(sys.argv) > 2 else 'prev'; s = SH[name]; n = s['n']; import time; t = time.time()
     if mode == 'prev': reset(360, 640, 5)
@@ -611,5 +760,5 @@ if __name__ == '__main__':
     s['fn'](n); print(name, 'кадров', n, 'сборка %.0f с' % (time.time()-t), flush=True); t = time.time()
     if mode == 'prev':
         k = int(sys.argv[3]) if len(sys.argv) > 3 else 5; fr = sorted({1+round(i*(n-1)/(k-1)) for i in range(k)}); os.system(f'rm -rf {D}fr/p_{name}'); render('p_'+name, 1, n, frames=fr)
-    else: a, b = (int(sys.argv[3]), int(sys.argv[4])) if len(sys.argv) > 4 else (1, n); render(name, a, min(b, n))
+    else: a, b = (int(sys.argv[3]), int(sys.argv[4])) if len(sys.argv) > 4 else (1, n); st = int(sys.argv[5]) if len(sys.argv) > 5 else 1; render(name, a, min(b, n), st)
     print(name, 'рендер %.1f с' % (time.time()-t), flush=True)

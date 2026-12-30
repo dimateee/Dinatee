@@ -231,8 +231,8 @@ def play(av, name, at=1, t0=0.0, speed=1.0, length=None, loop=False, blend=0, mi
     act = retarget(av, c); st = tr.strips.new(name, int(at), act)
     try: st.action_slot = act.slots[0]
     except Exception: pass
-    st.action_frame_start = c['start']+t0*30; st.action_frame_end = c['end']
-    if loop: st.repeat = 12
+    st.action_frame_start = c['start']+(0 if loop else t0*30); st.action_frame_end = c['end']
+    if loop: st.repeat = 12; at = at-(t0 % ((c['end']-c['start'])/30))*FPS/speed   # фаза сдвигается началом полосы: цикл всегда целый, без скачка на стыке
     st.scale = FPS/30/speed; st.frame_start = at
     if length: st.frame_end = min(st.frame_end, at+length) if not loop else st.frame_end
     st.extrapolation = 'HOLD'; st.blend_type = 'REPLACE'
