@@ -34,7 +34,7 @@ const CW = (() => {
   return out;
 })();
 const ACC: [string, number, "yellow" | "red"][] = [
-  ["стоит.", 1, "red"], ["вентиль.", 1, "yellow"], ["слушает.", 1, "red"], ["ковёр.", 1, "yellow"], ["совсем.", 1, "red"], ["скрип.", 1, "yellow"],
+  ["стоит.", 1, "red"], ["вентиль.", 2, "yellow"], ["слушает.", 1, "red"], ["ковёр.", 1, "yellow"], ["совсем.", 1, "red"], ["скрип.", 1, "yellow"],
   ["замираю", 1, "yellow"], ["кашель.", 1, "red"], ["ноль.", 1, "yellow"], ["зайца.", 1, "yellow"], ["проблема.", 1, "red"], ["70.", 1, "red"], ["метрах.", 2, "red"],
 ];
 const ACCENTS = Object.fromEntries(ACC.map(([w, n, c]) => [idxIn(CW, w, n), c]).filter(([i]) => (i as number) >= 0)) as Record<number, "yellow" | "red">;
