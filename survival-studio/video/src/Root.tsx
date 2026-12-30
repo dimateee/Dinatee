@@ -29,7 +29,7 @@ import { Svet4, SVET4_FRAMES } from "./episodes/svet/Svet4";
 import { Db1, DB1_FRAMES } from "./episodes/db/Db1";
 import { Db2, DB2_FRAMES } from "./episodes/db/Db2";
 import { Db3, DB3_FRAMES } from "./episodes/db/Db3";
-import { Db2Cover } from "./episodes/db/DbCover";
+import { Db2Cover, Db3Cover } from "./episodes/db/DbCover";
 import { Bee1, BEE1_FRAMES } from "./episodes/bee/Bee1";
 import { Zom1, ZOM1_FRAMES } from "./episodes/zom/Zom1";
 import { Zom1Cover } from "./episodes/zom/ZomCover";
@@ -93,6 +93,10 @@ export const RemotionRoot: React.FC = () => {
       <Composition id="Zom1Cover" component={Zom1Cover} durationInFrames={1} fps={30} width={1080} height={1920} />
       <Composition id="Zom1" component={Zom1} defaultProps={{ withAudio: false }} durationInFrames={ZOM1_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="Bee1" component={Bee1} defaultProps={{ withAudio: false }} durationInFrames={BEE1_FRAMES} fps={30} width={1080} height={1920} />
+      <Composition id="Db3Cover" component={Db3Cover} durationInFrames={1} fps={30} width={1080} height={1920} />
+      <Composition id="Db3Thumb" component={Db3Cover} defaultProps={{ wide: true }} durationInFrames={1} fps={30} width={1280} height={720} />
+      <Composition id="Podval2bCover" component={PodvalCover} defaultProps={{ variant: "cover" as const, ep: "2b" as const }} durationInFrames={1} fps={30} width={1080} height={1920} />
+      <Composition id="Podval2bThumb" component={PodvalCover} defaultProps={{ variant: "thumb" as const, ep: "2b" as const }} durationInFrames={1} fps={30} width={1280} height={720} />
       <Composition id="Db2Cover" component={Db2Cover} durationInFrames={1} fps={30} width={1080} height={1920} />
       <Composition id="Db2CoverTT" component={Db2Cover} defaultProps={{ tiktok: true }} durationInFrames={1} fps={30} width={1080} height={1920} />
       <Composition id="Db2Thumb" component={Db2Cover} defaultProps={{ wide: true }} durationInFrames={1} fps={30} width={1280} height={720} />
