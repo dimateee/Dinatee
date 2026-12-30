@@ -435,6 +435,7 @@ def render(name, f0, f1, step=1, frames=None, res=None, spp=None):
     s = S(); os.makedirs(D+f'fr/{name}', exist_ok=True)
     if res: s.render.resolution_x, s.render.resolution_y = res
     if spp: s.cycles.samples = spp
+    s.cycles.use_light_tree = sum(o.type == 'LIGHT' for o in s.objects) > 4   # мало ламп — дерево только тормозит (−20 % времени)
     for f in (frames or range(f0, f1+1, step)):
         p = D+f'fr/{name}/{f:04d}.jpg'
         if os.path.exists(p) and not frames: continue

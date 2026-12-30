@@ -28,6 +28,7 @@ import { Svet3, SVET3_FRAMES } from "./episodes/svet/Svet3";
 import { Svet4, SVET4_FRAMES } from "./episodes/svet/Svet4";
 import { Db1, DB1_FRAMES } from "./episodes/db/Db1";
 import { Db2, DB2_FRAMES } from "./episodes/db/Db2";
+import { HantaCover } from "./episodes/hanta/HantaCover";
 import { Hanta1, HANTA1_FRAMES } from "./episodes/hanta/Hanta1";
 import { Db3, DB3_FRAMES } from "./episodes/db/Db3";
 import { Db2Cover, Db3Cover } from "./episodes/db/DbCover";
@@ -99,6 +100,8 @@ export const RemotionRoot: React.FC = () => {
       <Composition id="Podval2bCover" component={PodvalCover} defaultProps={{ variant: "cover" as const, ep: "2b" as const }} durationInFrames={1} fps={30} width={1080} height={1920} />
       <Composition id="Podval2bThumb" component={PodvalCover} defaultProps={{ variant: "thumb" as const, ep: "2b" as const }} durationInFrames={1} fps={30} width={1280} height={720} />
       <Composition id="Db2Cover" component={Db2Cover} durationInFrames={1} fps={30} width={1080} height={1920} />
+      <Composition id="HantaCover" component={HantaCover} defaultProps={{ wide: false }} durationInFrames={1} fps={24} width={1080} height={1920} />
+      <Composition id="HantaThumb" component={HantaCover} defaultProps={{ wide: true }} durationInFrames={1} fps={24} width={1280} height={720} />
       <Composition id="Hanta1" component={Hanta1} defaultProps={{ withAudio: false, stills: false }} durationInFrames={HANTA1_FRAMES} fps={24} width={1080} height={1920} />
       <Composition id="Db2CoverTT" component={Db2Cover} defaultProps={{ tiktok: true }} durationInFrames={1} fps={30} width={1080} height={1920} />
       <Composition id="Db2Thumb" component={Db2Cover} defaultProps={{ wide: true }} durationInFrames={1} fps={30} width={1280} height={720} />

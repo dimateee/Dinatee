@@ -322,7 +322,7 @@ export const Hanta1: React.FC<{ withAudio?: boolean; stills?: boolean }> = ({ wi
       <Russia />
       <Rules />
       <Share />
-      {!HIDE_SUB.some(([a, b]) => t >= a && t < b) && <Karaoke words={CW} accents={ACCENTS} centerY={1400} fontSize={74} />}
+      {!HIDE_SUB.some(([a, b]) => t >= a && t < b) && <Karaoke words={CW} accents={ACCENTS} centerY={t >= 83.1 && t < 84.68 ? 1512 : t > 90 ? 1440 : 1400} fontSize={74} />}
       {withAudio && <Audio src={staticFile("audio/hanta1.wav")} />}
     </AbsoluteFill>
   );

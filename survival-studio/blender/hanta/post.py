@@ -4,6 +4,7 @@ import subprocess, sys, os, glob, shutil
 import numpy as np
 S = '/tmp/claude-0/s/766751929080/scratchpad/h3d'; R = f'{S}/rife/bin/rife-ncnn-vulkan-20221029-ubuntu'; OUT = f'{S}/clips'; os.makedirs(OUT, exist_ok=True)
 W, H, PW = 720, 1280, 768
+GAM = dict(s43=1.08, s44=1.08, s42=1.14, s01=1.14, s02=1.16, s27=1.16, s28=1.14, s29=1.10, s30=1.06, s41=1.14, s35=1.15, s36=1.12, s23=1.15, s22=1.10, s24=1.10)   # подъём тёмных планов: телефон, дневной свет
 def rd(p): return np.frombuffer(subprocess.run(['ffmpeg','-v','error','-i',p,'-pix_fmt','rgb24','-f','rawvideo','-'], capture_output=True).stdout, 'u1').reshape(H, -1, 3)
 def wr(p, a): subprocess.run(['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s',f'{a.shape[1]}x{a.shape[0]}','-i','-',p], input=a.tobytes())
 Q = dict(l.split()[:2] for l in open(f'{S}/q.txt.done') if l.strip())
@@ -20,6 +21,6 @@ for sh in sys.argv[1:] or list(Q):
         for k, f in enumerate(fr): os.symlink(f, f'{t}/f/{k+1:04d}.jpg')
         src = f'{t}/f/%04d.jpg'; n = len(fr)
     # hqdn3d гасит мерцание шумодава; cas — резкость (зерно — в финальном кодировании)
-    vf = f'crop={W}:{H}:0:0,hqdn3d=1.2:1.0:3.0:3.0,scale=1080:1920:flags=lanczos,cas=.45,format=yuv420p'
+    vf = f'crop={W}:{H}:0:0,hqdn3d=1.2:1.0:3.0:3.0,scale=1080:1920:flags=lanczos,cas=.45'+(f',eq=gamma={GAM[sh]}:saturation=1.05' if sh in GAM else '')+',format=yuv420p'
     subprocess.run(['ffmpeg','-v','error','-y','-framerate','24','-i',src,'-vf',vf,'-c:v','libx264','-preset','fast','-crf','14','-g','12','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-movflags','+faststart',out], check=True)
     shutil.rmtree(t); print(sh, 'шаг', step, 'кадров', n, os.path.getsize(out)//1024, 'КБ')
