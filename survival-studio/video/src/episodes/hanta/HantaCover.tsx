@@ -9,7 +9,7 @@ export const HantaCover: React.FC<{ wide?: boolean }> = ({ wide = false }) => {
   const t: React.CSSProperties = { fontFamily: "Oswald", fontWeight: 700, lineHeight: 0.98, textShadow: TS, whiteSpace: "nowrap" };
   return (
     <AbsoluteFill style={{ background: "#120b05" }}>
-      <Img src={staticFile(wide ? "hanta/cover_wide.png" : "hanta/cover.png")} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+      <Img src={staticFile(wide ? "hanta/cover_wide.png" : "hanta/cover.png")} style={{ width: "100%", height: "100%", objectFit: "cover", ...(wide ? { transform: "scale(1.45)", transformOrigin: "299px 369px" } : {}) }} />
       <AbsoluteFill style={{ background: wide ? "linear-gradient(90deg, rgba(0,0,0,.72) 0%, rgba(0,0,0,.35) 45%, rgba(0,0,0,0) 65%)" : "linear-gradient(180deg, rgba(0,0,0,.55) 0%, rgba(0,0,0,.2) 38%, rgba(0,0,0,0) 52%, rgba(0,0,0,.5) 88%)" }} />
       {wide ? (
         <div style={{ position: "absolute", left: 56, top: 96 }}>

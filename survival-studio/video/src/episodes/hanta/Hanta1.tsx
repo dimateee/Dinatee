@@ -33,7 +33,7 @@ const CW = (() => {
   return o;
 })();
 const ACC: [string, number, "yellow" | "red"][] = [
-  ["веник", 1, "red"], ["половина", 1, "red"], ["1993", 1, "yellow"], ["19", 1, "yellow"], ["невесту", 1, "red"], ["воздуха", 1, "red"], ["бесполезно", 1, "red"],
+  ["веник", 1, "red"], ["половина", 1, "red"], ["1993", 1, "yellow"], ["19", 1, "yellow"], ["невесту", 1, "red"], ["воздуха", 1, "yellow"], ["бесполезно", 1, "yellow"],
   ["жидкости", 1, "red"], ["утонул", 1, "red"], ["невеста", 1, "red"], ["тупике", 1, "yellow"], ["навахо", 1, "yellow"], ["мышей", 1, "red"], ["10", 1, "yellow"], ["дома", 1, "red"],
   ["есть", 1, "yellow"], ["хантавирус", 1, "red"], ["следы", 1, "yellow"], ["дышишь", 1, "red"], ["имени»", 1, "yellow"], ["новый", 1, "red"], ["1959", 1, "yellow"], ["34", 1, "yellow"], ["знал", 1, "red"],
   ["лайнер", 1, "yellow"], ["погибших", 1, "red"], ["лихорадка", 1, "red"], ["тысячи", 1, "yellow"], ["запомни", 1, "yellow"], ["полчаса", 1, "yellow"], ["маска", 1, "yellow"], ["хлорки", 1, "yellow"], ["5", 1, "yellow"], ["тряпка", 1, "yellow"],
@@ -214,7 +214,7 @@ const Name: React.FC = () => {
     <div style={{ fontFamily: "Oswald", fontWeight: 700, fontSize: 168, lineHeight: 1.12, color: "#fff", letterSpacing: 6, whiteSpace: "pre" }}>
       {[...w].map((c, i) => { const x = 54.55 + i * .045, k = interpolate(t, [x, x + .25], [0, 1], { ...clamp, easing: out3 }); return <span key={i} style={{ display: "inline-block", opacity: k * (1 - .62 * ru), transform: `translateY(${(1 - k) * 60}px)`, whiteSpace: "pre" }}>{c}</span>; })}
     </div>
-    <div style={{ fontFamily: "Oswald", fontWeight: 700, fontSize: 104, lineHeight: 1.1, color: HOT, opacity: ru, transform: `scale(${1.4 - .4 * ru})` }}>«БЕЗ ИМЕНИ»</div>
+    <div style={{ fontFamily: "Oswald", fontWeight: 700, fontSize: 104, lineHeight: 1.1, color: "#FFD23F", opacity: ru, transform: `scale(${1.4 - .4 * ru})` }}>«БЕЗ ИМЕНИ»</div>
   </div>;
 };
 
@@ -239,7 +239,7 @@ const Cruise: React.FC = () => {
 };
 
 const Russia: React.FC = () => {
-  const t = useT(), a = 76.3, b = 77.85; if (t < a || t > b) return null;
+  const t = useT(), a = 76.3, b = 78.15; if (t < a || t > b) return null;
   const v = Math.round(interpolate(t, [76.38, 77.15], [0, 3300], { ...clamp, easing: Easing.out(Easing.quad) }));
   return <div style={{ position: "absolute", left: 60, top: 170, opacity: vis(t, a, b), textShadow: TS }}>
     <div style={{ fontFamily: "Oswald", fontWeight: 700, fontSize: 170, lineHeight: 1.05, color: "#fff" }}>{v.toLocaleString("ru-RU").replace(/\u00a0|\u202f/g, " ")}{v >= 3300 ? "+" : ""}</div>
@@ -322,7 +322,7 @@ export const Hanta1: React.FC<{ withAudio?: boolean; stills?: boolean }> = ({ wi
       <Russia />
       <Rules />
       <Share />
-      {!HIDE_SUB.some(([a, b]) => t >= a && t < b) && <Karaoke words={CW} accents={ACCENTS} centerY={t >= 83.1 && t < 84.68 ? 1512 : t > 90 ? 1440 : 1400} fontSize={74} />}
+      {!HIDE_SUB.some(([a, b]) => t >= a && t < b) && <Karaoke words={CW} accents={ACCENTS} centerY={t >= 83.1 && t < 84.68 ? 1512 : t > 90 ? 1440 : t >= 62.9 && t < 66.22 ? 1285 : 1400} fontSize={74} />}
       {withAudio && <Audio src={staticFile("audio/hanta1.wav")} />}
     </AbsoluteFill>
   );
