@@ -281,7 +281,9 @@ const Vignette: React.FC = () => (<>
   <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(0,0,0,.38) 0%, rgba(0,0,0,0) 24%, rgba(0,0,0,0) 60%, rgba(0,0,0,.34) 74%, rgba(0,0,0,.30) 100%)" }} />
 </>);
 
-const HIDE_SUB: [number, number][] = [[2.2, 3.3], [45.8, 47.55]]; // здесь слова уже стоят крупным титром
+/** начало слова сценария № i с запасом в полкадра — положение субтитров не зависит от диктора */
+const at = (i: number) => WORDS[i].start - .5 / FPS;
+const HIDE_SUB: [number, number][] = [[at(6), at(9)], [at(110), at(112)]]; // здесь слова уже стоят крупным титром
 
 export const Hanta1: React.FC<{ withAudio?: boolean; stills?: boolean }> = ({ withAudio = false, stills = false }) => {
   useFonts();
@@ -322,7 +324,7 @@ export const Hanta1: React.FC<{ withAudio?: boolean; stills?: boolean }> = ({ wi
       <Russia />
       <Rules />
       <Share />
-      {!HIDE_SUB.some(([a, b]) => t >= a && t < b) && <Karaoke words={CW} accents={ACCENTS} centerY={t >= 83.1 && t < 84.68 ? 1512 : t > 90 ? 1440 : t >= 62.9 && t < 66.22 ? 1285 : 1400} fontSize={74} />}
+      {!HIDE_SUB.some(([a, b]) => t >= a && t < b) && <Karaoke words={CW} accents={ACCENTS} centerY={t >= at(197) && t < at(201) ? 1512 : t >= at(215) ? 1440 : t >= at(153) && t < at(159) ? 1285 : 1400} fontSize={74} />}
       {withAudio && <Audio src={staticFile("audio/hanta1.wav")} />}
     </AbsoluteFill>
   );

@@ -24,7 +24,7 @@
 - «Не грипп, не чума, не яд» — версии, которые проверяли в первые недели.
 
 ## Чем сделано
-Blender 5.2 (Cycles) → RIFE (пропущенные кадры в спокойных планах) → Remotion. Голос: ElevenLabs, Adam. Музыка: своя партитура, FluidSynth + FluidR3 GM (MIT).
+Blender 5.2 (Cycles) → RIFE (пропущенные кадры в спокойных планах) → Remotion. Голос: Иван (mp3 владельца, ElevenLabs), подогнан `tools/fit_voice.py`; слово «следы» починено `tools/voice_splice.py`. Черновик был с голосом Adam (`words_adam.json`). Музыка: своя партитура, FluidSynth + FluidR3 GM (MIT).
 Персонажи: Microsoft Rocketbox (MIT), движение — захват из того же набора + свой IK. Текстуры и небо: ambientCG, Poly Haven (CC0).
 
 ### Модели CC BY 4.0 (Sketchfab) — авторов указать в описании
