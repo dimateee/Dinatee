@@ -55,6 +55,7 @@ export type Look = { [K in keyof typeof HERO]: string } & {
   head: "cap" | "scarf" | "hair" | "bald" | "ushanka"; furColor?: string; earBandage?: boolean;
   hairColor?: string; longHair?: boolean; scarfColor?: string;
   glasses?: boolean; beard?: string; bristle?: boolean; bracelet?: boolean; facemask?: string; gloves?: string; hood?: boolean; strings?: boolean; skirt?: string;
+  /** капюшон надет: 0 — за спиной, 1 — на голове */ hoodUp?: number; /** скотч на манжетах */ cuffs?: string; respirator?: boolean;
 };
 export const ARTYOM: Look = { ...HERO, head: "cap", bristle: true, bracelet: true, hood: true, strings: true };
 const LookCtx = React.createContext<Look>(ARTYOM);
@@ -108,6 +109,8 @@ const Hand: React.FC<{ hold?: HeroPose["holdL"]; glow?: number; band?: boolean; 
   return (
   <g>
     {band && L.bracelet && <rect x={-9} y={-6} width={18} height={6} rx={2.5} fill={L.band} stroke={shade(L.band, -0.45)} strokeWidth={1.2} />}
+    {L.gloves && <rect x={-11} y={-14} width={22} height={16} rx={4} fill={L.gloves} stroke={shade(L.gloves, -0.45)} strokeWidth={1.4} />}
+    {L.cuffs && <rect x={-12} y={-17} width={24} height={8} rx={2} fill={L.cuffs} stroke={shade(L.cuffs, -0.4)} strokeWidth={1.2} />}
     <circle r={DIM.handR + (L.gloves ? 1.5 : 0)} cy={5} fill={L.gloves ?? (far ? L.skinShade : L.skin)} stroke={shade(L.gloves ?? L.skin, -0.45)} strokeWidth={1.6} />
     {hold === "phone" && <Phone glow={glow} />}
     {hold === "pen" && <path d="M 2 4 L 20 22" stroke="#2B2B33" strokeWidth={3} strokeLinecap="round" />}
@@ -190,6 +193,8 @@ export const HeroHead: React.FC<{ expr: Expr; glow?: number }> = ({ expr, glow =
         </g>
       )}
       {L.facemask && <path d={`M 4 4 Q 30 -2 ${R + 8} 6 L ${R + 4} 34 Q 30 46 8 38 Z`} fill={L.facemask} stroke={shade(L.facemask, -0.4)} strokeWidth={2} strokeLinejoin="round" />}
+      {L.respirator && L.facemask && (<g><circle cx={R - 8} cy={21} r={11} fill={shade(L.facemask, -0.25)} stroke={shade(L.facemask, -0.55)} strokeWidth={2} /><circle cx={R - 8} cy={21} r={5} fill={shade(L.facemask, -0.5)} />
+        <path d={`M 5 8 L -14 2 M 9 36 L -12 34`} stroke={shade(L.facemask, -0.45)} strokeWidth={3} /></g>)}
       {L.head === "cap" && (<>
         {/* кепка */}
         <path d={`M ${-R - 1} -6 Q ${-R} ${-R - 6} 4 ${-R - 6} Q ${R + 2} ${-R - 4} ${R + 1} -14 L ${-R - 1} -6 Z`}
@@ -241,6 +246,13 @@ export const HeroHead: React.FC<{ expr: Expr; glow?: number }> = ({ expr, glow =
           <ellipse cx={-10} cy={6} rx={10} ry={12} fill="#8E2A22" opacity={0.55} />
         </g>
       )}
+      {(L.hoodUp ?? 0) > 0 && (() => { const k = L.hoodUp as number, c = L.hoodie; return (
+        <g transform={`rotate(${-78 * (1 - k)} -34 58)`}>
+          <path d={`M 24 ${-R - 9} Q ${-R + 4} ${-R - 20} ${-R - 14} -8 Q ${-R - 14} 40 -40 66 L 14 64 Q 0 46 -3 14 Q -4 -30 20 -44 Q 32 -50 24 ${-R - 9} Z`} fill={c} stroke={shade(c, -0.5)} strokeWidth={2.4} strokeLinejoin="round" />
+          <path d={`M ${-R - 6} -6 Q ${-R - 4} -48 -6 ${-R - 6} Q ${-R + 14} -40 ${-R + 12} 4 Q ${-R + 14} 40 -26 62 L -40 64 Q ${-R - 8} 36 ${-R - 6} -6 Z`} fill={shade(c, -0.25)} opacity={0.6} />
+          <path d={`M 18 ${-R - 4} Q 30 -50 16 -40 Q -9 -28 -8 14 Q -4 46 8 62`} stroke={shade(c, 0.28)} strokeWidth={4} fill="none" strokeLinecap="round" />
+          <path d="M 8 60 Q 12 74 8 86 M 13 62 Q 20 74 18 88" stroke="#EDE6D6" strokeWidth={2.4} fill="none" strokeLinecap="round" />
+        </g>); })()}
       {glow > 0 && <ellipse cx={30} cy={14} rx={30} ry={30} fill="#5AA9FF" opacity={0.2 * glow} style={{ mixBlendMode: "screen" }} />}
     </g>
   );
@@ -251,7 +263,7 @@ const Torso: React.FC<{ outfit: Outfit }> = ({ outfit }) => {
   const c = outfit === "sport" ? L.tee : L.hoodie;
   return (
     <g>
-      {outfit === "casual" && L.hood && (
+      {outfit === "casual" && L.hood && (L.hoodUp ?? 0) < 0.3 && (
         // капюшон за шеей
         <path d="M -30 -84 Q -42 -104 -18 -108 Q 2 -100 -4 -86 Z" fill={L.hoodieShade} stroke={shade(c, -0.5)} strokeWidth={1.8} />
       )}

@@ -34,6 +34,8 @@ CFG = {
     "svet-3": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
     "zom-1": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
     "podval-2b": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
+    "podval-3b": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
+    "db-4": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
     "db-3": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
     "db-2": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
     "db-1": dict(end=0, tail=1.6, beat=(0, 0), tick=(0, 0), radio=(0, 0), mood=[], sfx=[]),
@@ -65,7 +67,7 @@ if EP == "podval-3":
     t30 = _t3("тридцать"); CFG.update(end=_w[-1]["end"], beat=(0, 0), tick=(t30, _t3("пленка") + 0.6), radio=(0, 0),
         mood=[(0.0, "calm"), (t30, "run"), (_t3("правило", 3), "shelter"), (_t3("стука"), "dread"), (_t3("белая"), "shelter"), (_t3("идем"), "end")],
         sfx=[(_t3("открыта"), "creak"), (_t3("скотч"), "tape"), (_t3("стука") - 0.5, "knock")])
-if EP.startswith("svet-") or EP.startswith("cam-") or EP.startswith("db-") or EP.startswith("zom-") or EP == "podval-2b":
+if EP.startswith("svet-") or EP.startswith("cam-") or EP.startswith("db-") or EP.startswith("zom-") or EP in ("podval-2b", "podval-3b"):
     _w = json.load(open(os.path.join(ROOT, "episodes", EP, "words.json")))["words"]
     _n = lambda s: s.lower().replace("ё", "е").strip(".,:;!?—«»\" ")
     def _ts(word, k=1):
@@ -81,6 +83,30 @@ if EP == "podval-2b":  # ветка «Впускаем»: стук, засов, 
         mood=[(0.0, "alarm"), (_ts("засов"), "run"), (z - 0.4, "silence"), (z, "dread"), (_ts("правило"), "shelter"), (_ts("ночь"), "dread"), (_ts("идешь"), "end")],
         sfx=[(0.0, "siren"), (0.1, "knock"), (_ts("засов") + 0.2, "creak"), (_ts("дверь") + 0.1, "steps:1.6"), (_ts("засов", 2) + 0.2, "door"),
              (z, "boom"), (z + 0.15, "rumble"), (_ts("включаем"), "click"), (_ts("соня", 2) + 0.3, "inhale"), (_ts("соня", 2) + 1.3, "inhale"), (_ts("приступ"), "inhale")])
+if EP == "podval-3b":  # «Сейчас»: пролёт, экипировка, забег на пятый, ветер, стук соседа
+    end = _w[-1]["end"]
+    go, f3, two = _ts("пошел"), _ts("третий"), _ts("осталось")
+    CFG.update(end=end, beat=(go, _ts("детская")), tick=(two, _ts("что")), radio=(0, 0),
+        mood=[(0.0, "dread"), (_ts("не") - 0.05, "silence"), (_ts("это"), "dread"), (_ts("правило"), "shelter"), (_ts("баба"), "silence"), (_ts("ей"), "shelter"), (go, "run"),
+              (_ts("пятый"), "dread"), (_ts("детская"), "silence"), (two, "run"), (_ts("была"), "dread"), (_ts("стук") - 0.3, "silence"), (_ts("голос"), "dread"), (_ts("одному"), "run"), (_ts("что"), "end")],
+        sfx=[(0.0, "boom"), (0.1, "wind:2.6"), (_ts("не") - 0.05, "inhale"), (_ts("это") - 0.1, "geiger:1.0"), (_ts("соня") + 0.3, "inhale"), (_ts("хрипит"), "inhale"), (_ts("минут"), "click"),
+             (_ts("капюшон"), "flap:0.3"), (_ts("маска"), "breath"), (_ts("перчатки"), "whoosh"), (_ts("скотч"), "tape"), (_ts("скотч") + 0.6, "tape"), (_ts("от"), "whine:1.6"), (_ts("включает") + 0.35, "click"),
+             (_ts("наверху") + 0.05, "steps:1.5"), (go - 0.1, "door"), (go + 0.2, "run:6.6"), (_ts("первый"), "geiger:2.2"), (_ts("второй") - 0.1, "geiger:1.8"), (_ts("второй") + 0.4, "geiger:1.6"), (f3 - 0.1, "geiger:4.0"), (f3 + 0.3, "geiger:4.0"),
+             (f3 + 0.4, "wind:8.6"), (_ts("окно"), "glass"), (_ts("дверь") - 0.1, "creak"), (_ts("пакет"), "zip"), (_ts("есть"), "flap:0.4"), (_ts("есть") + 0.5, "zip"), (two - 0.1, "breath"), (two + 0.7, "breath"),
+             (_ts("стук") - 0.08, "knock"), (_ts("стук") + 1.0, "knock"), (_ts("одному"), "run:1.2"), (_ts("потащил"), "breath"), (_ts("побежал"), "inhale")])
+if EP == "db-4":  # «Книга»: ковёр/паркет, «ухо твари», бросок, пробег, ливень, дверь, бинт
+    end = _w[-1]["end"]
+    hit, rain, fade = _ts("удар"), _ts("дождь"), _ts("дождь", 2)
+    CFG.update(end=end, beat=(_ts("бросок"), _ts("рвет")), tick=(0, 0), radio=(0, 0),
+        mood=[(0.0, "dread"), (_ts("правило", 2), "silence"), (_ts("бросок") - 0.3, "silence"), (hit, "run"), (_ts("чужак"), "silence"), (_ts("она"), "dread"),
+              (_ts("правило", 3), "shelter"), (_ts("была"), "silence"), (_ts("тварь", 3), "dread"), (_ts("что", 2), "end")],
+        sfx=[(0.0, "boom"), (0.1, "growl"), (0.3, "clicks"), (_ts("не") + 0.1, "cough"), (_ts("аня"), "cough_m"), (_ts("ковер") + 0.32, "thud_rug"), (_ts("паркет") + 0.3, "thud"),
+             (_ts("кашляй") + 0.2, "cough_m"), (_ts("удара"), "thud"), (_ts("бросок") + 0.25, "whoosh"), (_ts("бросок") + 0.4, "flap:0.5"), (hit, "thud"), (_ts("кашляет") + 0.1, "cough_m"),
+             (_ts("тварь", 2), "growl"), (_ts("срывается"), "gallop:2.6"), (_ts("проносится") - 0.1, "whoosh"), (_ts("проносится") + 0.4, "clicks"), (_ts("вздрогнул"), "inhale"),
+             (_ts("рвет") - 0.1, "rip"), (_ts("рвет") + 0.5, "rip"), (_ts("части"), "rip"), (_ts("поймет"), "clicks"), (_ts("и", 3) + 0.1, "rumble"),
+             (_ts("бьет", 2) - 0.1, f"rain:{fade - rain + 3.2:.1f}:2.6"), (_ts("пятьдесят") + 0.4, "rumble"), (_ts("идем"), "steps:2.4"), (_ts("скрипучую") + 0.35, "creak"),
+             (_ts("петли"), "click"), (_ts("мы"), "door"), (_ts("тварь", 3) + 0.2, "clicks"), (_ts("трогает"), "growl"), (_ts("снимает"), "tape"), (_ts("там") + 0.0, "boom"), (_ts("там") + 0.1, "flap:0.8"),
+             (_ts("такие"), "clicks"), (_ts("пиши"), "clicks")])
 if EP == "db-3":  # «Вентиль»: струя, шаги твари, визг, замирание, капли в ткань, кашель
     end = _w[-1]["end"]
     t2 = _ts("поворот", 2)
@@ -160,8 +186,12 @@ SFX = CFG["sfx"]
 
 
 def lp(x, fc):
-    n = max(1, int(SR / fc / 2)); k = np.ones(n) / n
-    return np.convolve(np.convolve(x, k, "same"), k, "same")
+    # скользящее среднее дважды — через накопленную сумму (в десятки раз быстрее свёртки, результат тот же)
+    n = max(1, int(SR / fc / 2)); L = len(x)
+    for _ in range(2):
+        c = np.concatenate([[0.0], np.cumsum(x, dtype=np.float64)]); j = np.arange(L) + (n - 1) // 2
+        x = (c[np.minimum(j + 1, L)] - c[np.clip(j - n + 1, 0, L)]) / n
+    return x
 
 
 def ramp(n, a, r):
@@ -173,7 +203,8 @@ def curve(name):
     c = np.zeros(N); marks = MOOD + [(TOTAL + 1, None)]
     for (a, m), (b, _) in zip(marks, marks[1:]):
         if m == name: c[int(a * SR):int(min(b, TOTAL) * SR)] = 1
-    k = int(0.5 * SR); return np.convolve(c, np.ones(k) / k, "same")
+    k = int(0.5 * SR); q = np.concatenate([[0.0], np.cumsum(c)]); j = np.arange(N) + (k - 1) // 2
+    return (q[np.minimum(j + 1, N)] - q[np.clip(j - k + 1, 0, N)]) / k
 
 
 dread, calm, alarm, sil, run, shelter, end = (curve(m) for m in ("dread", "calm", "alarm", "silence", "run", "shelter", "end"))
@@ -346,6 +377,48 @@ def sfx(kind):
         n = int(3.0 * SR); x = np.arange(n) / SR; w = rng.standard_normal(n)
         env = np.clip(np.sin(2 * np.pi * 3.1 * x) * np.sin(2 * np.pi * 0.7 * x + 1), 0, 1)
         return (lp(w, 3500) - lp(w, 900)) * env * 0.5 * ramp(n, 3000, 9000)
+    if kind in ("thud", "thud_rug"):  # книга о паркет / о ковёр
+        n = int(0.9 * SR); x = np.arange(n) / SR; w = rng.standard_normal(n)
+        if kind == "thud_rug": return lp(w, 260) * 3.0 * np.exp(-x * 26) * 0.45
+        return (np.sin(2 * np.pi * (95 + 60 * np.exp(-x * 40)) * x) * np.exp(-x * 13) * 1.1 + (lp(w, 3200) - lp(w, 300)) * np.exp(-x * 34) * 1.4
+                + np.sin(2 * np.pi * 240 * x) * np.exp(-x * 22) * 0.4)
+    if kind == "whoosh":  # пролёт
+        n = int(0.6 * SR); x = np.arange(n) / SR; w = rng.standard_normal(n)
+        return (lp(w, 2600) - lp(w, 400)) * np.sin(np.pi * x / 0.6) ** 2 * 0.8
+    if kind.startswith("flap:"):  # хлопают страницы / перепонки
+        dur = float(kind.split(":")[1]); n = int(dur * SR); x = np.arange(n) / SR; w = rng.standard_normal(n)
+        return (lp(w, 4000) - lp(w, 900)) * np.clip(np.sin(2 * np.pi * 17 * x), 0, 1) ** 2 * 0.6 * ramp(n, 600, 5000)
+    if kind.startswith("gallop:"):  # тварь бежит по полу
+        dur = float(kind.split(":")[1]); n = int((dur + 0.3) * SR); out = np.zeros(n); tt = 0.0; k = 0
+        while tt < dur:
+            i0 = int(tt * SR); m = int(0.14 * SR); x = np.arange(m) / SR; w = rng.standard_normal(m)
+            out[i0:i0 + m] += (np.sin(2 * np.pi * 62 * x) + lp(w, 1200) * 1.6) * np.exp(-x * 32) * np.exp(-((tt - dur * 0.6) / (dur * 0.35)) ** 2)
+            tt += (0.11, 0.17)[k % 2]; k += 1
+        return out
+    if kind == "rip":  # рвётся бумага
+        n = int(0.45 * SR); x = np.arange(n) / SR; w = rng.standard_normal(n)
+        return (w - lp(w, 2200)) * (0.4 + 0.6 * rng.random(n)) * np.clip(np.sin(2 * np.pi * 31 * x) + 0.6, 0, 1) * ramp(n, 900, 5000) * 0.8
+    if kind.startswith("rain:"):  # ливень по крыше: длительность, спад в конце
+        _, dur, rel = kind.split(":"); dur, rel = float(dur), float(rel); n = int(dur * SR); w = rng.standard_normal(n)
+        drops = np.zeros(n); idx = rng.integers(0, n - 400, int(dur * 90)); g = np.exp(-np.arange(400) / 60)
+        for i0 in idx: drops[i0:i0 + 400] += g * rng.standard_normal(400) * (0.2 + 0.8 * rng.random())
+        return ((lp(w, 5200) - lp(w, 500)) * 0.16 + lp(w, 220) * 0.5 + lp(drops, 2600) * 0.35) * ramp(n, int(0.25 * SR), int(rel * SR))
+    if kind.startswith("wind:"):  # ветер в разбитом окне
+        dur = float(kind.split(":")[1]); n = int(dur * SR); x = np.arange(n) / SR; w = rng.standard_normal(n)
+        return ((lp(w, 900) - lp(w, 250)) * 1.4 + (lp(w, 2400) - lp(w, 1500)) * 0.5) * (0.6 + 0.4 * np.sin(2 * np.pi * 0.6 * x) * np.sin(2 * np.pi * 0.23 * x + 1)) * ramp(n, int(0.3 * SR), int(0.7 * SR)) * 0.7
+    if kind.startswith("run:"):  # бегом по ступеням
+        dur = float(kind.split(":")[1]); n = int((dur + 0.3) * SR); out = np.zeros(n); tt = 0.0; k = 0
+        while tt < dur:
+            i0 = int(tt * SR); m = int(0.13 * SR); x = np.arange(m) / SR; w = rng.standard_normal(m)
+            out[i0:i0 + m] += (np.sin(2 * np.pi * (88 + 14 * (k % 2)) * x) * 0.7 + lp(w, 1600) * 1.5) * np.exp(-x * 40) * 0.6
+            tt += 0.27; k += 1
+        return out
+    if kind == "zip":  # застёжка пакета
+        n = int(0.4 * SR); x = np.arange(n) / SR; w = rng.standard_normal(n)
+        return (w - lp(w, 3000)) * (np.sin(2 * np.pi * (60 + 160 * x) * x) > 0) * ramp(n, 500, 3000) * 0.5
+    if kind == "breath":  # дыхание в маске: вдох-выдох
+        n = int(1.5 * SR); x = np.arange(n) / SR; w = rng.standard_normal(n)
+        return (lp(w, 1800) - lp(w, 350)) * (np.sin(np.pi * np.clip(x / 0.6, 0, 1)) ** 2 + 0.8 * np.sin(np.pi * np.clip((x - 0.75) / 0.7, 0, 1)) ** 2) * 0.55
     if kind == "door":  # тяжёлая дверь подвала
         n = int(1.2 * SR); x = np.arange(n) / SR; w = rng.standard_normal(n)
         return (np.sin(2 * np.pi * 70 * x) * np.exp(-x * 9) * 0.9 + lp(w, 600) * 2 * np.exp(-x * 14) + np.sin(2 * np.pi * 410 * x) * np.exp(-x * 20) * 0.2)

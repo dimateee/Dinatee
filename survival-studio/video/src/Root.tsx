@@ -18,7 +18,7 @@ import { BunkerCover } from "./episodes/bunker/BunkerCover";
 import { Bunker2, BUNKER2_FRAMES } from "./episodes/bunker/Bunker2";
 import { Bunker3, BUNKER3_FRAMES } from "./episodes/bunker/Bunker3";
 import { Podval1, PODVAL1_FRAMES } from "./episodes/podval/Podval1";
-import { PodvalCover } from "./episodes/podval/PodvalCover";
+import { PodvalCover, Podval3bCover } from "./episodes/podval/PodvalCover";
 import { Podval2, PODVAL2_FRAMES } from "./episodes/podval/Podval2";
 import { Podval3, PODVAL3_FRAMES } from "./episodes/podval/Podval3";
 import { Podval2b, PODVAL2B_FRAMES } from "./episodes/podval/Podval2b";
@@ -31,7 +31,9 @@ import { Db2, DB2_FRAMES } from "./episodes/db/Db2";
 import { HantaCover } from "./episodes/hanta/HantaCover";
 import { Hanta1, HANTA1_FRAMES } from "./episodes/hanta/Hanta1";
 import { Db3, DB3_FRAMES } from "./episodes/db/Db3";
-import { Db2Cover, Db3Cover } from "./episodes/db/DbCover";
+import { Podval3b, PODVAL3B_FRAMES } from "./episodes/podval/Podval3b";
+import { Db4, DB4_FRAMES } from "./episodes/db/Db4";
+import { Db2Cover, Db3Cover, Db4Cover } from "./episodes/db/DbCover";
 import { Bee1, BEE1_FRAMES } from "./episodes/bee/Bee1";
 import { Zom1, ZOM1_FRAMES } from "./episodes/zom/Zom1";
 import { Zom1Cover } from "./episodes/zom/ZomCover";
@@ -95,6 +97,10 @@ export const RemotionRoot: React.FC = () => {
       <Composition id="Zom1Cover" component={Zom1Cover} durationInFrames={1} fps={30} width={1080} height={1920} />
       <Composition id="Zom1" component={Zom1} defaultProps={{ withAudio: false }} durationInFrames={ZOM1_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="Bee1" component={Bee1} defaultProps={{ withAudio: false }} durationInFrames={BEE1_FRAMES} fps={30} width={1080} height={1920} />
+      <Composition id="Db4Cover" component={Db4Cover} durationInFrames={1} fps={30} width={1080} height={1920} />
+      <Composition id="Db4Thumb" component={Db4Cover} defaultProps={{ wide: true }} durationInFrames={1} fps={30} width={1280} height={720} />
+      <Composition id="Podval3bCover" component={Podval3bCover} durationInFrames={1} fps={30} width={1080} height={1920} />
+      <Composition id="Podval3bThumb" component={Podval3bCover} defaultProps={{ wide: true }} durationInFrames={1} fps={30} width={1280} height={720} />
       <Composition id="Db3Cover" component={Db3Cover} durationInFrames={1} fps={30} width={1080} height={1920} />
       <Composition id="Db3Thumb" component={Db3Cover} defaultProps={{ wide: true }} durationInFrames={1} fps={30} width={1280} height={720} />
       <Composition id="Podval2bCover" component={PodvalCover} defaultProps={{ variant: "cover" as const, ep: "2b" as const }} durationInFrames={1} fps={30} width={1080} height={1920} />
@@ -106,6 +112,8 @@ export const RemotionRoot: React.FC = () => {
       <Composition id="Db2CoverTT" component={Db2Cover} defaultProps={{ tiktok: true }} durationInFrames={1} fps={30} width={1080} height={1920} />
       <Composition id="Db2Thumb" component={Db2Cover} defaultProps={{ wide: true }} durationInFrames={1} fps={30} width={1280} height={720} />
       <Composition id="Db3" component={Db3} defaultProps={{ withAudio: false }} durationInFrames={DB3_FRAMES} fps={30} width={1080} height={1920} />
+      <Composition id="Podval3b" component={Podval3b} defaultProps={{ withAudio: false }} durationInFrames={PODVAL3B_FRAMES} fps={30} width={1080} height={1920} />
+      <Composition id="Db4" component={Db4} defaultProps={{ withAudio: false }} durationInFrames={DB4_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="Podval2b" component={Podval2b} defaultProps={{ withAudio: false }} durationInFrames={PODVAL2B_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="Db2" component={Db2} defaultProps={{ withAudio: false }} durationInFrames={DB2_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="Db1" component={Db1} defaultProps={{ withAudio: false }} durationInFrames={DB1_FRAMES} fps={30} width={1080} height={1920} />

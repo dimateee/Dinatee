@@ -1,6 +1,7 @@
 import React from "react";
 import { AbsoluteFill } from "remotion";
 import { useFonts } from "../../useFonts";
+import { Flake, GEAR, idleP, P, ShaftUp, StairDefs } from "../../scenes/Stair";
 import { ALL_IN, GUESTS, PodvalState, PodvalWorld } from "../../scenes/Podval";
 
 /* Обложка 1080×1920 и превью 1280×720: подвал с жильцами + «ПОДВАЛ НА ВОСЬМЕРЫХ» + «15 МИНУТ ДО УДАРА». Правый низ свободен. */
@@ -42,6 +43,38 @@ export const PodvalCover: React.FC<{ variant: "cover" | "thumb"; ep?: Ep }> = ({
       </div>
       <div style={{ position: "absolute", inset: 0, background: "linear-gradient(90deg, rgba(7,9,13,.95) 0%, rgba(7,9,13,.7) 42%, rgba(7,9,13,0) 70%)" }} />
       <div style={{ position: "absolute", left: 64, top: 120 }}><Title size={ep === 1 ? 100 : ep === "2b" ? 62 : 76} plate={44} align="flex-start" ep={ep} /></div>
+    </AbsoluteFill>
+  );
+};
+
+/* Серия 3, ветка «Сейчас»: пролёт снизу вверх, серые хлопья, Артём в капюшоне и респираторе. */
+export const Podval3bCover: React.FC<{ wide?: boolean }> = ({ wide }) => {
+  useFonts();
+  const T: React.CSSProperties = { fontFamily: "Inter Display", fontWeight: 900, lineHeight: 0.98, textShadow: "0 0 34px #000, 0 7px 0 #000", position: "absolute" };
+  const pose = idleP(0, 3, { torso: 0, head: -4, armL: { sh: -14, el: -20, wr: 0 }, expr: { brow: 1, browTilt: 0.8, mouth: "flat", blink: 0 } });
+  const flakes = Array.from({ length: 16 }, (_, i) => <Flake key={i} x={(i * 263) % 1080} y={620 + ((i * 337) % 1200)} r={16 + (i % 5) * 9} rot={i * 40} seed={i} o={0.9} />);
+  return (
+    <AbsoluteFill style={{ background: "#05070B", overflow: "hidden" }}>
+      <svg viewBox="0 0 1080 1920" width={1080} height={1920} style={{ position: "absolute", left: wide ? -20 : 0, top: wide ? -560 : 0 }}>
+        <StairDefs /><ShaftUp frame={70} f={1.2} />
+        <rect width={1080} height={1920} fill="#05070B" opacity={0.3} />
+        <circle cx={620} cy={1200} r={760} fill="url(#stWarm)" opacity={0.6} />
+        {wide ? <P x={330} y={2060} s={4.9} look={GEAR} pose={pose} /> : <P x={420} y={2900} s={6.3} look={GEAR} pose={pose} />}
+        {flakes}
+      </svg>
+      {!wide && (<>
+        <div style={{ ...T, left: 40, right: 40, top: 230, textAlign: "center", fontSize: 40, color: "#F2C94C", fontFamily: "JetBrains Mono" }}>ПОДВАЛ НА ВОСЬМЕРЫХ · СЕРИЯ 3</div>
+        <div style={{ ...T, left: 40, right: 40, top: 300, textAlign: "center", fontSize: 138, color: "#FFFFFF" }}>СЕРЫЙ СНЕГ</div>
+        <div style={{ ...T, left: 40, right: 40, top: 440, textAlign: "center", fontSize: 170, color: "#FF3B30" }}>НЕ ДЫШИ</div>
+        <div style={{ position: "absolute", left: 0, right: 0, top: 1420, display: "flex", justifyContent: "center" }}><div style={{ transform: "rotate(-2.5deg)", background: "#FFD43B", padding: "18px 30px", borderRadius: 12, fontFamily: "Inter Display", fontWeight: 900, fontSize: 72, lineHeight: 1, color: "#000" }}>5 МИНУТ НА 5 ЭТАЖ</div></div>
+      </>)}
+      {wide && (<>
+        <div style={{ position: "absolute", left: 640, top: 0, width: 640, height: 720, background: "linear-gradient(90deg, rgba(5,7,11,0), rgba(5,7,11,.92) 22%)" }} />
+        <div style={{ ...T, left: 740, top: 90, fontSize: 30, color: "#F2C94C", fontFamily: "JetBrains Mono" }}>ПОДВАЛ НА ВОСЬМЕРЫХ · 3</div>
+        <div style={{ ...T, left: 736, top: 150, fontSize: 112, color: "#FFFFFF" }}>СЕРЫЙ<br />СНЕГ</div>
+        <div style={{ ...T, left: 736, top: 384, fontSize: 100, color: "#FF3B30", whiteSpace: "nowrap" }}>НЕ ДЫШИ</div>
+        <div style={{ position: "absolute", left: 740, top: 540, transform: "rotate(-2deg)", background: "#FFD43B", padding: "14px 20px", borderRadius: 10, whiteSpace: "nowrap", fontFamily: "Inter Display", fontWeight: 900, fontSize: 42, lineHeight: 1, color: "#000" }}>5 МИНУТ НА 5 ЭТАЖ</div>
+      </>)}
     </AbsoluteFill>
   );
 };

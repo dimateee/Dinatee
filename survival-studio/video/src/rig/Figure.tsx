@@ -16,6 +16,8 @@ export type FigureLook = {
   inner?: string; scarf?: string;
   pants: string; pantsShade: string; shoes: string;
   bandage?: boolean; plush?: boolean; handBandage?: boolean; zombie?: boolean; cap?: string;
+  /** снятие бинта: 0 — намотан, 1 — снят; fins — раскрытие перепонок у уха 0…1 */
+  unwrap?: number; fins?: number;
 };
 
 export const F_ME: FigureLook = {
@@ -159,15 +161,44 @@ const Head: React.FC<{ L: FigureLook; expr: HeroPose["expr"]; frame: number; glo
           <path d="M -20 -14 Q -14 -24 -4 -28" stroke={L.hairHi} strokeWidth={1.2} fill="none" opacity={0.6} />
         </g>
       )}
+      {/* перепонки вместо уха — как у тварей (серия 4) */}
+      {(L.fins ?? 0) > 0 && (() => {
+        const k = L.fins ?? 0;
+        return (
+          <g transform="translate(-7 2)">
+            <ellipse cx={0} cy={0} rx={6.5} ry={9} fill="#3A1216" />
+            {Array.from({ length: 6 }, (_, i) => {
+              const a = -168 + i * 30 * (0.35 + 0.65 * k) + Math.sin(frame / 1.9 + i * 1.4) * 5 * k, len = (15 + (i % 2) * 5) + 17 * k;
+              return (
+                <g key={i} transform={`rotate(${a + 90})`} opacity={Math.min(1, k * 3)}>
+                  <path d={`M -2.5 -3 C -7 ${-len * 0.5} -3 ${-len} 0 ${-len - 1} C 3 ${-len} 7 ${-len * 0.5} 2.5 -3 Z`} fill="#D8483C" stroke="#FFB0A0" strokeWidth={0.7} />
+                  <path d={`M 0 -4 L 0 ${-len * 0.92} M -1 -5 Q -4 ${-len * 0.5} -1.4 ${-len * 0.85} M 1 -5 Q 4 ${-len * 0.5} 1.4 ${-len * 0.85}`} stroke="#6A1218" strokeWidth={0.6} fill="none" />
+                </g>
+              );
+            })}
+            <ellipse cx={0} cy={0} rx={3.6} ry={5.4} fill="#12060A" />
+            <path d="M -3 -4 Q 0 -7 3 -4" stroke="#FFB0A0" strokeWidth={0.8} fill="none" opacity={0.7} />
+          </g>
+        );
+      })()}
       {/* бинт: через макушку и ухо, под подбородок; кровь на ухе */}
-      {L.bandage && (
-        <g>
-          <path d="M -18 -30 Q -6 -36 4 -31 L 1 -22 Q -2 0 0 20 Q 4 28 12 27 L 8 33 Q -8 33 -12 18 Q -18 -4 -18 -30 Z" fill="#E6E1D6" stroke="#9A958A" strokeWidth={1.2} />
-          {[-24, -14, -4, 6, 16].map((y, i) => <path key={i} d={`M -16 ${y} Q -8 ${y - 3} 0 ${y + 1}`} stroke="#B9B4A8" strokeWidth={1} fill="none" />)}
-          <ellipse cx={-6} cy={2} rx={6} ry={8} fill="#8E2A22" opacity={0.55} />
-          <ellipse cx={-5} cy={0} rx={3} ry={4} fill="#6A1A16" opacity={0.5} />
-        </g>
-      )}
+      {L.bandage && (L.unwrap ?? 0) < 1 && (() => {
+        const u = L.unwrap ?? 0, cut = -40 + 76 * u;
+        return (
+          <g>
+            <defs><clipPath id={`fbd-${id}`}><rect x={-60} y={cut} width={120} height={120} /></clipPath></defs>
+            <g clipPath={`url(#fbd-${id})`}>
+              <path d="M -18 -30 Q -6 -36 4 -31 L 1 -22 Q -2 0 0 20 Q 4 28 12 27 L 8 33 Q -8 33 -12 18 Q -18 -4 -18 -30 Z" fill="#E6E1D6" stroke="#9A958A" strokeWidth={1.2} />
+              {[-24, -14, -4, 6, 16].map((y, i) => <path key={i} d={`M -16 ${y} Q -8 ${y - 3} 0 ${y + 1}`} stroke="#B9B4A8" strokeWidth={1} fill="none" />)}
+              <ellipse cx={-6} cy={2} rx={6} ry={8} fill="#8E2A22" opacity={0.55} />
+              <ellipse cx={-5} cy={0} rx={3} ry={4} fill="#6A1A16" opacity={0.5} />
+            </g>
+            {/* свободный конец ленты: тянется назад и качается */}
+            {u > 0.02 && <path d={`M -16 ${cut + 3} Q ${-34 - 14 * u} ${cut + 14} ${-36 - 10 * u + Math.sin(frame / 7) * 4} ${cut + 36} T ${-30 + Math.sin(frame / 9) * 6} ${cut + 74 + 20 * u}`} stroke="#E6E1D6" strokeWidth={8} fill="none" strokeLinecap="round" />}
+            {u > 0.02 && <path d={`M -16 ${cut + 6} Q ${-34 - 14 * u} ${cut + 17} ${-36 - 10 * u + Math.sin(frame / 7) * 4} ${cut + 39} T ${-30 + Math.sin(frame / 9) * 6} ${cut + 74 + 20 * u}`} stroke="#8E2A22" strokeWidth={2.4} strokeDasharray="7 16" fill="none" opacity={0.5} />}
+          </g>
+        );
+      })()}
       {glow > 0 && <path d="M 26 -12 L 29 4 Q 31 7 27 8 L 26 18 C 23 25 15 28 7 27" stroke="#BFD8FF" strokeWidth={2.5} fill="none" opacity={0.5 * glow} />}
     </g>
   );

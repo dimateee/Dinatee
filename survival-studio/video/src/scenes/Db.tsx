@@ -296,7 +296,7 @@ export const Person: React.FC<{ x: number; y: number; s: number; look: FigureLoo
 };
 
 /* ---------- Снаружи: библиотека-крепость, туман, бродят твари ---------- */
-export const Fortress: React.FC<{ frame: number; t: number }> = ({ frame, t }) => (
+export const Fortress: React.FC<{ frame: number; t: number; storm?: boolean }> = ({ frame, t, storm }) => (
   <g>
     <linearGradient id="ftSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#05070B" /><stop offset="1" stopColor="#141A24" /></linearGradient>
     <rect x={-700} y={-300} width={2600} height={2600} fill="url(#ftSky)" />
@@ -315,8 +315,15 @@ export const Fortress: React.FC<{ frame: number; t: number }> = ({ frame, t }) =
     <rect x={300} y={600} width={480} height={700} fill="#090B0F" />
     <rect x={240} y={480} width={600} height={74} fill="#2E3440" />
     <text x={540} y={532} textAnchor="middle" fontFamily="Inter Display" fontWeight={900} fontSize={44} fill="#5A6578">БИБЛИОТЕКА</text>
-    <circle cx={540} cy={1230} r={140} fill="#FFCF8A" opacity={0.16} filter="url(#dbBlur14)" />
-    <text x={540} y={1060} textAnchor="middle" fontFamily="JetBrains Mono" fontWeight={700} fontSize={30} fill="#9AA6BA">стены 60 см · окон нет</text>
+    {storm ? (<g>
+      {/* двери, фонарь и ступени — вместо подписи */}
+      <rect x={420} y={960} width={240} height={340} fill="#2A2018" stroke="#0A0806" strokeWidth={8} /><path d="M 540 960 V 1300" stroke="#0A0806" strokeWidth={6} />
+      {[440, 560].map((x) => <rect key={x} x={x} y={990} width={80} height={280} fill="none" stroke="#4A3828" strokeWidth={6} />)}
+      <path d="M 390 1300 H 690 V 1320 H 390 Z M 360 1320 H 720 V 1342 H 360 Z" fill="#2E3440" />
+      <circle cx={540} cy={900} r={210} fill="url(#dbCandle)" /><rect x={524} y={870} width={32} height={46} rx={6} fill="#FFD9A0" stroke="#0A0806" strokeWidth={5} />
+      {[330, 690].map((x) => <g key={x}>{[0, 1, 2, 3].map((i) => <rect key={i} x={x} y={640 + i * 150} width={60} height={110} fill="#1E232C" stroke="#2E3440" strokeWidth={6} />)}</g>)}
+    </g>) : <circle cx={540} cy={1230} r={140} fill="#FFCF8A" opacity={0.16} filter="url(#dbBlur14)" />}
+    {!storm && <text x={540} y={1060} textAnchor="middle" fontFamily="JetBrains Mono" fontWeight={700} fontSize={30} fill="#9AA6BA">стены 60 см · окон нет</text>}
     {/* туман */}
     {[0, 1, 2, 3].map((i) => <ellipse key={i} cx={((frame * (0.8 + i * 0.25) + i * 420) % 2000) - 500} cy={1300 + (i % 2) * 30} rx={600} ry={90} fill="#9AA6BA" opacity={0.08} filter="url(#dbBlur14)" />)}
     {/* твари бродят */}

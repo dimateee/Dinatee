@@ -1,6 +1,7 @@
 import React from "react";
 import { AbsoluteFill } from "remotion";
 import { ANYA, Creature, DbDefs, Library, Person, Rings, sitPose, TapBucket } from "../../scenes/Db";
+import { Book, CreatureFront } from "../../scenes/Db4";
 import { useFonts } from "../../useFonts";
 
 /* Обложки «40 дБ»: 9:16 и 16:9, без субтитров. */
@@ -84,6 +85,35 @@ export const Db3Cover: React.FC<{ wide?: boolean }> = ({ wide }) => {
         <div style={{ ...T, position: "absolute", left: 670, top: 250, fontSize: 36, color: "#F2C94C", fontFamily: "JetBrains Mono" }}>СЕРИЯ 3 · ВЕНТИЛЬ</div>
         <div style={{ ...T, position: "absolute", left: 670, top: 340, fontSize: 64, color: "#FFFFFF" }}>Кашель — 70 дБ.</div>
         <div style={{ ...T, position: "absolute", left: 670, top: 420, fontSize: 64, color: "#FF3B30" }}>Она в 5 метрах</div>
+      </>)}
+    </AbsoluteFill>
+  );
+};
+
+/* Серия 4 «Книга»: морда твари анфас. */
+export const Db4Cover: React.FC<{ wide?: boolean }> = ({ wide }) => {
+  useFonts();
+  const T: React.CSSProperties = { fontFamily: "Inter Display", fontWeight: 900, lineHeight: 1, textShadow: "0 0 30px #000, 0 6px 0 #000", position: "absolute" };
+  const W = wide ? 1280 : 1080, H = wide ? 720 : 1920;
+  return (
+    <AbsoluteFill style={{ background: "#05070B", overflow: "hidden" }}>
+      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={{ position: "absolute", inset: 0 }}>
+        <DbDefs frame={40} />
+        <rect width={W} height={H} fill="#07080C" /><circle cx={wide ? 420 : 860} cy={wide ? 560 : 1300} r={wide ? 640 : 900} fill="url(#dbCandle)" opacity={0.9} />
+        {wide ? <CreatureFront frame={40} x={300} y={330} s={0.62} mouth={0.75} flare={1} rot={-5} /> : <CreatureFront frame={40} x={540} y={1010} s={0.98} mouth={0.72} flare={1} rot={-4} />}
+        <g transform={wide ? "translate(560 610) rotate(-16) scale(1.5)" : "translate(850 1740) rotate(-18) scale(2.4)"}><Book x={0} y={0} open={0.85} frame={40} /></g>
+      </svg>
+      {!wide && (<>
+        <div style={{ ...T, left: 0, right: 0, top: 220, textAlign: "center", fontSize: 200, color: "#FF3B30" }}>40 дБ</div>
+        <div style={{ ...T, left: 0, right: 0, top: 420, textAlign: "center", fontSize: 46, color: "#F2C94C", fontFamily: "JetBrains Mono" }}>СЕРИЯ 4 · КНИГА</div>
+        <div style={{ ...T, left: 40, right: 40, top: 1370, textAlign: "center", fontSize: 104, color: "#FFFFFF" }}>НЕ СДЕРЖИВАЙ</div>
+        <div style={{ ...T, left: 40, right: 40, top: 1476, textAlign: "center", fontSize: 150, color: "#FF3B30" }}>КАШЕЛЬ</div>
+      </>)}
+      {wide && (<>
+        <div style={{ ...T, left: 690, top: 60, fontSize: 170, color: "#FF3B30" }}>40 дБ</div>
+        <div style={{ ...T, left: 698, top: 250, fontSize: 36, color: "#F2C94C", fontFamily: "JetBrains Mono" }}>СЕРИЯ 4 · КНИГА</div>
+        <div style={{ ...T, left: 696, top: 340, fontSize: 62, color: "#FFFFFF" }}>НЕ СДЕРЖИВАЙ</div>
+        <div style={{ ...T, left: 696, top: 420, fontSize: 120, color: "#FF3B30" }}>КАШЕЛЬ</div>
       </>)}
     </AbsoluteFill>
   );
