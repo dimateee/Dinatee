@@ -5,7 +5,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import fs from "node:fs";
 import path from "node:path";
 import { AIs, unseal } from "./db.js";
-import { PROVIDERS, ROLES } from "../shared/preset.js";
+import { PROVIDERS, ROLES, SPEECH } from "../shared/preset.js";
+import { hear } from "./local.js";
 
 const str = { type: "string" }, num = { type: "number" };
 const obj = (p) => ({ type: "object", properties: p, required: Object.keys(p), additionalProperties: false });
@@ -70,7 +71,8 @@ export async function ask(ai, role, input) {
 }
 
 /* ---------- Речь в текст ---------- */
-export async function transcribe(ai, file) {
+export async function transcribe(ai, file, stage) {
+  if (ai.provider === "local") return toWords(await hear(file, ai.model, stage));
   const form = new FormData(), blob = new Blob([await fs.promises.readFile(file)], { type: "audio/mpeg" }); form.append("file", blob, path.basename(file)); let j;
   if (ai.provider === "elevenlabs") { form.append("model_id", "scribe_v1"); j = await (await http("https://api.elevenlabs.io/v1/speech-to-text", { method: "POST", headers: { "xi-api-key": keyOf(ai) }, body: form }, 600000)).json(); }
   else if (ai.provider === "openai") { form.append("model", ai.sttModel || "whisper-1"); form.append("response_format", "verbose_json"); form.append("timestamp_granularities[]", "word"); j = await (await http(`${base(ai)}/audio/transcriptions`, { method: "POST", headers: bearer(ai), body: form }, 600000)).json(); }
@@ -96,6 +98,7 @@ export async function speak(ai, text, out) {
 
 /* ---------- Списки моделей и голосов ---------- */
 export async function options(ai) {
+  if (ai.provider === "local") return { models: SPEECH.map(([id, name]) => ({ id, name })) };
   if (ai.provider === "anthropic") { const models = []; for await (const m of claude(ai).models.list()) models.push({ id: m.id, name: m.display_name }); return { models }; }
   if (ai.provider === "openai") { const j = await (await http(`${base(ai)}/models`, { headers: bearer(ai) }, 20000)).json(); return { models: (j.data || []).map((m) => ({ id: m.id, name: m.id })) }; }
   if (ai.provider === "elevenlabs") { const j = await (await http("https://api.elevenlabs.io/v1/voices", { headers: { "xi-api-key": keyOf(ai) } }, 20000)).json(); return { voices: (j.voices || []).map((v) => ({ id: v.voice_id, name: v.name })) }; }
@@ -103,7 +106,8 @@ export async function options(ai) {
 }
 
 /* ---------- Вызов по роли ---------- */
-export const team = (role) => AIs.list((a) => a.enabled && a.roles?.includes(role) && PROVIDERS[a.provider]?.roles.includes(role));
+// Встроенный слух всегда запасной: если подключён свой сервис, сначала спрашиваем его
+export const team = (role) => AIs.list((a) => a.enabled && a.roles?.includes(role) && PROVIDERS[a.provider]?.roles.includes(role)).sort((a, b) => (a.provider === "local") - (b.provider === "local"));
 async function tracked(ai, role, fn) {
   const t0 = Date.now(), note = (last) => ai.id && AIs.set(ai.id, { last: { role, at: Date.now(), ms: Date.now() - t0, ...last } });
   try { const r = await fn(); note({ ok: true }); return r; } catch (e) { note({ ok: false, error: clean(e) }); throw e instanceof AIError ? new AIError(clean(e)) : new AIError(clean(e)); }
@@ -118,6 +122,7 @@ const SAMPLE_CLIPS = { clips: [{ id: 1, title: "Один против пяти",
 export async function test(ai, role) {
   const t0 = Date.now();
   const value = await tracked(ai, role, async () => {
+    if (ai.provider === "local") { await hear(null, ai.model); return "Модель загружена, слушать готов"; }
     if (role === "stt" || role === "voice") { const o = await options(ai); return role === "voice" ? `Доступ есть${o.voices ? `, голосов: ${o.voices.length}` : ""}` : "Доступ есть. Качество расшифровки проверь на своей записи"; }
     const r = await ask(ai, role, role === "finder" ? SAMPLE : SAMPLE_CLIPS);
     return { finder: () => r.moments.map((m) => `${m.start}–${m.end} с, балл ${m.score}: ${m.reason}`).join("; ") || "Моментов не нашёл", judge: () => r.scores.map((s) => `${s.score}: ${s.why}`).join("; "), titler: () => r.titles.map((t) => t.title).join("; "), caption: () => r.captions.map((c) => `${c.text} ${c.tags.map((t) => "#" + t.replace(/^#/, "")).join(" ")}`).join("; ") }[role]();

@@ -57,11 +57,14 @@ export const ROLES = {
   voice: { name: "Голос", does: "Озвучивает заголовок в начале клипа", many: false, without: "Без него клип идёт с исходным звуком" },
 };
 export const PROVIDERS = {
+  local: { name: "Встроенный, бесплатно", roles: ["stt"] },
   anthropic: { name: "Claude", roles: ["finder", "judge", "titler", "caption"], key: true },
   openai: { name: "Совместимый с OpenAI", roles: ["stt", "finder", "judge", "titler", "caption", "voice"], key: true, url: true },
   elevenlabs: { name: "ElevenLabs", roles: ["stt", "voice"], key: true },
   webhook: { name: "Мой ИИ по ссылке", roles: ["stt", "finder", "judge", "titler", "caption", "voice"], url: true, key: true },
 };
+// Модели встроенного слуха: чем больше, тем точнее и медленнее
+export const SPEECH = [["small", "Быстрая: 0,5 ГБ на диске"], ["large-v3-turbo", "Точная: 1,6 ГБ на диске, нужно 8 ГБ памяти"]];
 export const OPENAI_BASES = [
   ["OpenAI", "https://api.openai.com/v1"], ["OpenRouter", "https://openrouter.ai/api/v1"], ["DeepSeek", "https://api.deepseek.com/v1"],
   ["Groq", "https://api.groq.com/openai/v1"], ["Mistral", "https://api.mistral.ai/v1"], ["Ollama на этом сервере", "http://localhost:11434/v1"], ["LM Studio на этом сервере", "http://localhost:1234/v1"],

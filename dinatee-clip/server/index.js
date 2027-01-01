@@ -8,6 +8,7 @@ import { at, cfg } from "./config.js";
 import { Accounts, AIs, Channels, Clips, Files, Hypnos, Offers, Posts, Presets, Recordings, seal, unseal } from "./db.js";
 import { parseChannel, vods } from "./sources.js";
 import { cancel, enqueue, expiry, jobsView, plan, processRecording, removeClip, send, startBackground, startLatest, stopLive } from "./jobs.js";
+import { stopLocal } from "./local.js";
 import { OAUTH, checkSigned, connectManual } from "./publish.js";
 import { checkInitData, startBot } from "./bot.js";
 import { options, test as testAI } from "./ai.js";
@@ -103,4 +104,4 @@ app.use((q, r) => r.status(404).json({ error: "Не найдено" }));
 app.use((e, q, r, n) => { if (r.headersSent) return n(e); const c = e.status || e.statusCode || (e instanceof multer.MulterError ? 400 : 500); if (c >= 500 && e.name !== "AIError") console.error(e); r.status(c === 500 ? 400 : c).json({ error: e.code === "ENOENT" ? "Файл не найден" : String(e.message || "Ошибка").slice(0, 400) }); });
 
 const srv = app.listen(cfg.port, () => { console.log(`Dinatee Clip: ${cfg.publicUrl || "http://localhost:" + cfg.port}`); if (cfg.generated) console.log(`Пароль для входа: ${cfg.password} (хранится в data/password.txt, свой можно задать в .env)`); startBackground(); startBot(async (t) => addChannel(t)); });
-srv.requestTimeout = 0; const bye = () => { for (const p of running) p.kill("SIGINT"); srv.close(); setTimeout(() => process.exit(0), 1500).unref(); }; process.on("SIGTERM", bye); process.on("SIGINT", bye);
+srv.requestTimeout = 0; const bye = () => { for (const p of running) p.kill("SIGINT"); stopLocal(); srv.close(); setTimeout(() => process.exit(0), 1500).unref(); }; process.on("SIGTERM", bye); process.on("SIGINT", bye);

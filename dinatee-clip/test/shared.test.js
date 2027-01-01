@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { timeline, mapWords, groupWords, layout, coverCrop } from "../shared/compose.js";
+import { timeline, mapWords, groupWords, layout, coverCrop, dodge } from "../shared/compose.js";
 import { DEFAULT_PRESET as D, merge, threshold, lengthRange } from "../shared/preset.js";
 import { buildPlan, perDay, slotsFor, dayStart } from "../shared/plan.js";
 import { createHypno, randomHypno, HYPNO_TYPES } from "../shared/hypno.js";
@@ -25,6 +25,8 @@ test("субтитры режутся по паузам и точкам", () => 
 test("раскладка: авто выбирает игру или залипалку", () => {
   assert.equal(layout(D, { hasGame: true }).mode, "game"); assert.equal(layout(D).mode, "hypno");
   const r = coverCrop(null, 1920, 1080, 1080, 864); assert.ok(Math.abs(r.w / r.h - 1.25) < 0.01 && r.x + r.w <= 1920);
+  const face = coverCrop(null, 1920, 1080, 1080, 864, 1, { x: 0.8, y: 0.4 }); assert.ok(Math.abs(face.x + face.w - 1920) <= 2, "кадр едет за лицом, но не выходит за край"); const mid = coverCrop(null, 1920, 1080, 1080, 1920, 1, { x: 0.6, y: 0.4 }); assert.ok(Math.abs(mid.x + mid.w / 2 - 1152) <= 2);
+  const g = coverCrop(null, 1920, 1080, 1080, 1056), d = dodge(g, { x: 0.01, y: 0.4, w: 0.25, h: 0.2 }, 1920, 1080); assert.ok(d.x >= 0.26 * 1920 && d.x + d.w <= 1920, "вебка не видна в игре"); assert.equal(dodge(g, { x: 0.3, y: 0.3, w: 0.4, h: 0.4 }, 1920, 1080).x, g.x);
   const s = coverCrop({ x: 0.7, y: 0.7, w: 0.3, h: 0.3 }, 1920, 1080, 1080, 864); assert.ok(s.x >= 1344 && s.x + s.w <= 1920 && s.y + s.h <= 1080);
 });
 test("строгость и длина", () => {

@@ -1,12 +1,13 @@
 // Очередь: запись → моменты → клипы. Плюс наблюдение за эфирами и уборка
 import fs from "node:fs";
-import { Accounts, Channels, Clips, Jobs, Posts, Recordings, kv } from "./db.js";
+import { AIs, Accounts, Channels, Clips, Jobs, Posts, Recordings, kv } from "./db.js";
 import { at, cfg } from "./config.js";
 import { VIEWER, download, extras, isLive, recordLive, vods } from "./sources.js";
 import { analyze } from "./analyze.js";
 import { first, speak } from "./ai.js";
-import { PAD, cutRaw, demoSource, DEMO_CAM, pickHypno, presetOf, render, withOffer } from "./render.js";
+import { PAD, cutRaw, demoSource, DEMO_CAM, pickHypno, presetOf, render, viewOf, withOffer } from "./render.js";
 import { frame, probe, task } from "./media.js";
+import { defaultSpeech, look, ready } from "./local.js";
 import { buildPlan } from "../shared/plan.js";
 import { publish } from "./publish.js";
 import { DEFAULT_PRESET, merge } from "../shared/preset.js";
@@ -65,18 +66,25 @@ const WORK = {
   async render(j, { stage }) { if (j.reroll) { const c = Clips.get(j.clipId); if (c) Clips.set(c.id, { hypno: pickHypno(presetOf(c.presetId || Channels.get(c.channelId)?.presetId), Math.floor(Math.random() * 1e9)) }); } await renderClip(j.clipId, (p) => stage("Монтирую", p)); return "Клип перемонтирован"; },
   async test(j, { stage }) {
     const ch = Channels.get(j.channelId), c = Clips.list((c) => c.channelId === ch?.id && fs.existsSync(at("clips", `${c.id}.raw.mp4`))).at(-1), preset = merge(DEFAULT_PRESET, j.preset); let raw, clip, channel = ch;
-    if (c) { raw = at("clips", `${c.id}.raw.mp4`); clip = { ...c, end: Math.min(c.end, c.start + 10), peak: Math.min(c.peak, c.start + 6) }; }
+    if (c) { raw = at("clips", `${c.id}.raw.mp4`); clip = { ...c, end: Math.min(c.end, c.start + 10), peak: Math.min(c.peak, c.start + 6) }; channel = viewOf(ch, c.auto); }
     else { raw = at("tmp", "demo.mp4"); if (!fs.existsSync(raw)) { stage("Рисую демо-запись", 0); await demoSource(raw); } channel = { cam: DEMO_CAM, game: { x: 0, y: 0, w: 0.68, h: 1 }, blur: [] }; clip = { start: 0, end: 10, peak: 6, title: "Так будет выглядеть твой клип", words: "Это пробный монтаж. Слова появляются ровно в тот момент, когда звучат.".split(" ").map((t, i) => ({ t, s: 0.4 + i * 0.72, e: 1 + i * 0.72 })) }; }
     const out = at("tmp", "test.mp4"); await render({ raw, clip, channel, preset, hypno: j.hypno || pickHypno(preset, j.id * 7919), out: at("tmp", "test.part.mp4"), onProgress: (p) => stage("Монтирую", p), quality: "ultrafast" }); fs.renameSync(at("tmp", "test.part.mp4"), out); return c ? "Собрано на последнем клипе канала" : "Собрано на демо-записи";
   },
 };
+// Вебку ищем сами, если её не обвели вручную. Соседние клипы той же записи помогают друг другу: где рамка видна лучше, оттуда её и берём
+async function findCam(clip, raw) {
+  const r = await look(raw, clip.start, clip.end - clip.start); if (!r) return null; const f = r.focus; if (!f) return r;
+  const near = Clips.list((c) => c.recordingId && c.recordingId === clip.recordingId && c.id !== clip.id && c.auto?.cam && c.auto.rate > (r.rate || 0)).map((c) => c.auto).filter((a) => f.x > a.cam.x && f.x < a.cam.x + a.cam.w && f.y > a.cam.y && f.y < a.cam.y + a.cam.h && Math.abs(Math.log(a.focus.h / f.h)) < 0.4).sort((a, b) => b.rate - a.rate)[0];
+  return near ? { ...r, cam: near.cam, rate: near.rate } : r;
+}
 export async function renderClip(id, onProgress) {
-  const clip = Clips.get(id), ch = Channels.get(clip?.channelId); if (!clip) throw new Error("Клип удалён"); const raw = at("clips", `${id}.raw.mp4`); if (!fs.existsSync(raw)) throw new Error("Исходник клипа уже удалён");
+  let clip = Clips.get(id), ch = Channels.get(clip?.channelId); if (!clip) throw new Error("Клип удалён"); const raw = at("clips", `${id}.raw.mp4`); if (!fs.existsSync(raw)) throw new Error("Исходник клипа уже удалён");
   Clips.set(id, { status: "render", error: "" }); const tmp = at("tmp", `${id}.mp4`), voiceFile = at("clips", `${id}.voice.mp3`);
   try {
+    if (ch && !ch.cam && clip.auto === undefined) { clip = Clips.set(id, { auto: await findCam(clip, raw) }); if (clip?.auto?.cam) Channels.set(ch.id, { autoCam: clip.auto.cam }); if (!clip) throw new Error("Клип удалён"); }
     const { preset, offerId } = withOffer(presetOf(clip.presetId || ch?.presetId), clip.channelId), hypno = clip.hypno || pickHypno(preset, id * 7919 + (clip.created % 1e6));
     if (preset.voice.on && clip.title && clip.voiced !== clip.title) { const v = await first("voice", (ai) => speak(ai, clip.title, voiceFile)); if (v.ai) Clips.set(id, { voiced: clip.title }); else rm(voiceFile); }
-    const r = await render({ raw, clip, channel: ch, preset, hypno, out: tmp, voiceFile: preset.voice.on ? voiceFile : null, onProgress }); fs.renameSync(tmp, at("clips", `${id}.mp4`)); await frame(at("clips", `${id}.mp4`), Math.min(1.2, r.duration / 2), at("clips", `${id}.jpg`), 360);
+    const r = await render({ raw, clip, channel: viewOf(ch, clip.auto), preset, hypno, out: tmp, voiceFile: preset.voice.on ? voiceFile : null, onProgress }); fs.renameSync(tmp, at("clips", `${id}.mp4`)); await frame(at("clips", `${id}.mp4`), Math.min(1.2, r.duration / 2), at("clips", `${id}.jpg`), 360);
     return Clips.set(id, { status: "ready", ...r, hypno, offerId, rendered: Date.now() });
   } catch (e) { rm(tmp); const stop = task.getStore()?.aborted, old = fs.existsSync(at("clips", `${id}.mp4`)); if (Clips.get(id)) Clips.set(id, stop && old ? { status: "ready", error: "" } : { status: "fail", error: stop ? "Монтаж остановлен" : msg(e) }); throw e; }
 }
@@ -113,7 +121,11 @@ export function tickPosts(now = Date.now()) {
 export const expiry = (c, planned) => (planned.has(c.id) ? null : (c.created || 0) + cfg.clipDays * 864e5);
 function sweep() { const planned = new Set([...plan().map((p) => p.clipId), ...Posts.list((p) => ["plan", "sending"].includes(p.status)).map((p) => p.clipId)]); for (const c of Clips.list()) { const e = expiry(c, planned); if (e && e < Date.now() && !["render", "wait"].includes(c.status)) removeClip(c.id); } for (const r of Recordings.list((r) => r.created < Date.now() - 3 * 864e5 && r.file && r.status !== "wait")) { rm(at("rec", r.file)); Recordings.set(r.id, { file: null }); } const old = Jobs.list((j) => ["done", "fail"].includes(j.status)); old.slice(0, Math.max(0, old.length - 200)).forEach((j) => Jobs.del(j.id)); }
 
+// Первый запуск: слух уже в команде, субтитры работают без ключей
+async function hireLocal() { if (kv.get("local")) return; try { await ready(); } catch (e) { console.log(`Встроенный слух не подключён: ${msg(e)}`); return; } kv.set("local", true); if (!AIs.list((a) => a.roles?.includes("stt")).length) AIs.add({ name: "Ушастик", color: "#35a8ff", provider: "local", model: defaultSpeech(), roles: ["stt"], enabled: true }); }
+
 export function startBackground() {
+  hireLocal();
   for (const j of Jobs.list((j) => j.status === "run")) Jobs.set(j.id, { status: "wait" }); for (const p of Posts.list((p) => p.status === "sending")) Posts.set(p.id, { status: "fail", error: "Сервер перезапустился во время отправки. Проверь, вышел ли ролик" }); for (const c of Clips.list((c) => c.status === "render" && !Jobs.list((j) => j.clipId === c.id && j.status === "wait").length)) Clips.set(c.id, { status: "fail", error: "Монтаж прервался, запусти его ещё раз" }); for (const c of Channels.list((c) => c.onAir)) Channels.set(c.id, { onAir: false });
   pump(); const loop = (fn, ms) => { let on = false; return setInterval(async () => { if (on) return; on = true; try { await fn(); } catch (e) { console.error("[фон]", msg(e)); } on = false; }, ms); };
   loop(() => tickPosts(), 30000); loop(async () => { for (const c of Channels.list((c) => c.mode)) await watch(c).catch((e) => console.error("[канал]", msg(e))); }, 90000); loop(sweep, 36e5);

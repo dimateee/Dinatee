@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { createHypno } from "../../shared/hypno.js";
-import { coverCrop, createComposer } from "../../shared/compose.js";
+import { coverCrop, createComposer, dodge } from "../../shared/compose.js";
 import { DEFAULT_PRESET, FONTS, FPS, H, W, merge } from "../../shared/preset.js";
 import { drawCam, drawGame } from "../../shared/scene.js";
 import { DEMO, media } from "./api.js";
@@ -30,9 +30,9 @@ export function HypnoView({ cfg, live, size = 240, warm = 9, ratio = 1, ...p }) 
 // Видео под слоем монтажа: кадр канала, а если его нет, нарисованная запись
 export function drawVideo(g, t, comp, preset, { channel, frame, seed = 1, hasGame }) {
   const { L } = comp, z = comp.zoom(t), fx = preset.fx; g.save(); g.filter = `brightness(${1 + fx.brightness}) contrast(${fx.contrast}) saturate(${fx.saturation}) hue-rotate(${fx.hue}deg)`;
-  const area = (r, src, kind, zoom, cover = true) => { g.save(); g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip(); g.translate(r.x + r.w / 2, r.y + r.h / 2); g.scale(zoom * (fx.mirror ? -1 : 1), zoom); if (frame) { const c = cover ? coverCrop(src, frame.width, frame.height, r.w, r.h) : { x: 0, y: 0, w: frame.width, h: frame.height }; g.drawImage(frame, c.x, c.y, c.w, c.h, -r.w / 2, -r.h / 2, r.w, r.h); } else (kind === "game" ? drawGame : drawCam)(g, -r.w / 2, -r.h / 2, r.w, r.h, t, seed); g.restore(); };
+  const area = (r, src, kind, zoom, cover = true, avoid = null) => { g.save(); g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip(); g.translate(r.x + r.w / 2, r.y + r.h / 2); g.scale(zoom * (fx.mirror ? -1 : 1), zoom); if (frame) { const c = cover ? dodge(coverCrop(src, frame.width, frame.height, r.w, r.h), avoid, frame.width, frame.height) : { x: 0, y: 0, w: frame.width, h: frame.height }; g.drawImage(frame, c.x, c.y, c.w, c.h, -r.w / 2, -r.h / 2, r.w, r.h); } else (kind === "game" ? drawGame : drawCam)(g, -r.w / 2, -r.h / 2, r.w, r.h, t, seed); g.restore(); };
   if (L.mode === "full") { const h = frame ? Math.min(H, (W * frame.height) / frame.width) : (W * 9) / 16; g.filter += " blur(28px)"; area({ x: -60, y: -60, w: W + 120, h: H + 120 }, null, "cam", 1); g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(0, 0, W, H); g.filter = g.filter.replace(/ blur\(.*\)/, ""); area({ x: 0, y: (H - h) / 2, w: W, h }, null, hasGame ? "game" : "cam", z, false); }
-  else { area(L.cam, channel?.cam, "cam", z * (L.mode === "crop" ? 1 : preset.layout.camZoom)); if (L.bottom && L.mode === "game") area(L.bottom, channel?.game, "game", 1); } g.restore();
+  else { area(L.cam, L.mode === "crop" ? channel?.cam : channel?.cam || channel?.autoCam, "cam", z * (L.mode === "crop" ? 1 : preset.layout.camZoom)); if (L.bottom && L.mode === "game") area(L.bottom, channel?.game, "game", 1, true, channel?.game ? null : channel?.cam || channel?.autoCam); } g.restore();
 }
 export const presetFor = (S, c) => { const ch = S.channels.find((x) => x.id === c.channelId), id = c.presetId || ch?.presetId; return merge(DEFAULT_PRESET, S.presets.find((p) => String(p.id) === String(id)) || S.presets[0]); };
 // Картинка клипа: на сервере готовый кадр, в демо рисуем тем же композитором

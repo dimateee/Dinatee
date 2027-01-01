@@ -43,14 +43,17 @@ export async function analyze(file, channel, { stage = () => {}, warn = () => {}
   const at2 = (t) => (e[Math.round(t / STEP)] || 0) / top;
 
   /* Расшифровка. Длинные записи распознаём не целиком, а вокруг громких мест: так дешевле */
-  let words = [];
-  if (info.audio && team("stt").length) {
-    let win = []; if (dur <= 2400 || channel.fullText) for (let t = 0; t < dur; t += 900) win.push([t, Math.min(dur, t + 900)]);
-    else { for (const p of loud.slice(0, want * 2).sort((a, b) => a.t - b.t)) { const a = Math.max(0, p.t - 70), b = Math.min(dur, p.t + 50), l = win.at(-1); if (l && a <= l[1] && b - l[0] < 900) l[1] = b; else win.push([l ? Math.max(a, l[1]) : a, b]); } win = win.filter(([a, b]) => b - a > 5); }
-    for (const [i, [a, b]] of win.entries()) {
-      stage(`Расшифровываю речь, часть ${i + 1} из ${win.length}`, 0.08 + (0.42 * i) / win.length); const mp3 = at("tmp", `stt-${process.pid}-${Date.now()}-${i}.mp3`);
-      try { await ff(["-ss", String(a), "-t", String(b - a), "-i", file, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", mp3]); const r = await first("stt", (ai) => transcribe(ai, mp3)); if (r.value) words.push(...r.value.map((w) => ({ t: w.t, s: w.s + a, e: w.e + a }))); else { warn(r.errors.join("; ")); break; } } finally { fs.rmSync(mp3, { force: true }); }
-    }
+  let words = []; const heard = [], hear = team("stt");
+  const listen = async (a, b, stageAt) => {
+    const mp3 = at("tmp", `stt-${process.pid}-${Date.now()}-${heard.length}.mp3`); heard.push([a, b]);
+    try { await ff(["-ss", String(a), "-t", String(b - a), "-i", file, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", mp3]); const r = await first("stt", (ai) => transcribe(ai, mp3, (t) => stage(t, stageAt))); if (!r.value) { warn(r.errors.join("; ")); return false; } words.push(...r.value.map((w) => ({ t: w.t, s: w.s + a, e: w.e + a }))); return true; } finally { fs.rmSync(mp3, { force: true }); }
+  };
+  if (info.audio && hear.length) {
+    // Встроенный слух работает на процессоре сервера, поэтому длинные записи он слушает экономнее
+    const local = hear[0].provider === "local", whole = channel.fullText || dur <= (local ? 1200 : 2400), few = local && !team("finder").length, half = Math.max(30, clamp(24, ...ranges[0]) * 0.7 + 6);
+    let win = []; if (whole) for (let t = 0; t < dur; t += 900) win.push([t, Math.min(dur, t + 900)]);
+    else { for (const p of loud.slice(0, local ? Math.min(12, want * 2) : want * 2).sort((a, b) => a.t - b.t)) { const a = Math.max(0, p.t - (few ? half : 70)), b = Math.min(dur, p.t + (few ? half : 50)), l = win.at(-1); if (l && a <= l[1] && b - l[0] < 900) l[1] = b; else win.push([l ? Math.max(a, l[1]) : a, b]); } win = win.filter(([a, b]) => b - a > 5); }
+    for (const [i, [a, b]] of win.entries()) { const p = 0.08 + (0.42 * i) / win.length; stage(`Расшифровываю речь, часть ${i + 1} из ${win.length}`, p); if (!(await listen(a, b, p))) break; }
   }
 
   /* Охотники */
@@ -79,9 +82,13 @@ export async function analyze(file, channel, { stage = () => {}, warn = () => {}
   if (withText.length && team("judge").length) for (const b of batches(withText)) { stage("Ставлю баллы", 0.76); const r = await all("judge", brief(b)); r.errors.forEach(warn); for (const m of b) { const s = r.answers.flatMap(({ ai, value }) => value.scores.filter((x) => x.id === m.n).slice(0, 1).map((x) => ({ by: ai.name, score: clamp(Math.round(x.score), 0, 100), why: x.why }))); if (s.length) { m.judges = s; m.score = Math.round(s.reduce((a, x) => a + x.score, 0) / s.length); } } }
   const min = threshold(channel); let good = list.filter((m) => m.score >= min).sort((a, b) => b.score - a.score).slice(0, limit);
 
+  // Отобранным моментам, которые ещё не слушали, тоже нужны субтитры
+  const total = words.length, blank = hear.length && info.audio ? good.filter((m) => !m.words.length && !heard.some(([a, b]) => m.start >= a && m.end <= b)) : [];
+  for (const [i, m] of blank.entries()) { stage(`Пишу субтитры, клип ${i + 1} из ${blank.length}`, 0.8 + (0.05 * i) / blank.length); const a = Math.max(0, m.start - 5); words = []; if (!(await listen(a, Math.min(dur, m.end + 5), 0.8))) break; const f = fit(m, ranges, dur, words); if (!good.some((x) => x !== m && overlap(x, f) > 0.35)) Object.assign(m, f); if (m.peak <= m.start || m.peak >= m.end) m.peak = (m.start + m.end) / 2; m.words = words; m.text = words.filter((w) => w.s >= m.start && w.e <= m.end).map((w) => w.t).join(" "); }
+
   /* Заголовки и подписи */
   const talk = good.filter((m) => m.text);
   for (const b of batches(talk)) { stage("Придумываю заголовки", 0.86); const t = await first("titler", (ai) => ask(ai, "titler", brief(b))); t.errors?.forEach(warn); t.value?.titles.forEach((x) => { const m = b.find((m) => m.n === x.id); if (m && x.title.trim()) m.title = x.title.trim().slice(0, 90); }); const c = await first("caption", (ai) => ask(ai, "caption", brief(b))); c.errors?.forEach(warn); c.value?.captions.forEach((x) => { const m = b.find((m) => m.n === x.id); if (m) { m.caption = x.text.trim().slice(0, 1500); m.tags = x.tags.map((t) => t.replace(/[#\s]/g, "")).filter(Boolean).slice(0, 8); } }); }
   for (const m of good) m.title ||= channel.title || (m.text.match(/[^.!?…]+[.!?…]?/)?.[0] || "").trim().split(/\s+/).slice(0, 7).join(" ").replace(/[.,]$/, "");
-  return { duration: dur, moments: good, found: list.length, words: words.length, level: at2(0) };
+  return { duration: dur, moments: good, found: list.length, words: total || words.length, level: at2(0) };
 }

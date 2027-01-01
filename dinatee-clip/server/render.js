@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCanvas, GlobalFonts, loadImage } from "@napi-rs/canvas";
-import { createComposer, coverCrop } from "../shared/compose.js";
+import { createComposer, coverCrop, dodge } from "../shared/compose.js";
 import { DEFAULT_PRESET, FONTS, FPS, H, TEMPLATES, W, merge } from "../shared/preset.js";
 import { randomHypno, rng } from "../shared/hypno.js";
 import { drawCam, drawGame } from "../shared/scene.js";
@@ -25,7 +25,7 @@ export function pickHypno(preset, seed) { const p = preset.hypno.pick, own = Hyp
 
 // Небольшой кусок записи вокруг момента: клип можно перемонтировать и после удаления исходника
 export const PAD = 5;
-export async function cutRaw(file, m, out) { const from = Math.max(0, m.start - PAD); await ff(["-ss", String(from), "-t", String(m.end - from + PAD), "-i", file, "-map", "0:v:0", "-map", "0:a:0?", "-vf", "scale='min(1920,iw)':-2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", out]); return from; }
+export async function cutRaw(file, m, out) { const from = Math.max(0, m.start - PAD); await ff(["-ss", String(from), "-t", String(m.end - from + PAD), "-i", file, "-map", "0:v:0", "-map", "0:a:0?", "-vf", `fps=${FPS},scale='min(1920,iw)':-2`, "-c:v", "libx264", "-preset", "superfast", "-crf", "17", "-g", "60", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", out]); return from; }
 
 const n3 = (x) => Number(x).toFixed(3);
 export function buildGraph({ tl, L, preset, info, channel, zoomExpr, extra }) {
@@ -40,13 +40,13 @@ export function buildGraph({ tl, L, preset, info, channel, zoomExpr, extra }) {
   const fx = preset.fx, look = [fx.mirror && "hflip", (fx.brightness || fx.contrast !== 1 || fx.saturation !== 1) && `eq=brightness=${fx.brightness}:contrast=${fx.contrast}:saturation=${fx.saturation}`, fx.hue && `hue=h=${fx.hue}`].filter(Boolean);
   if (look.length) { f.push(`[${v}]${look.join(",")}[vl]`); v = "vl"; }
   // После отражения области вебки и игры тоже отражаются
-  const flip = (a) => (a && fx.mirror ? { ...a, x: 1 - a.x - a.w } : a), crop = (a, r, z) => { const c = coverCrop(flip(a), sw, sh, r.w, r.h, z); return `crop=${c.w}:${c.h}:${c.x}:${c.y}`; };
+  const flip = (a) => (a && fx.mirror ? { ...a, x: 1 - a.x - (a.w || 0) } : a), crop = (a, r, z, look, avoid) => { const c = dodge(coverCrop(flip(a), sw, sh, r.w, r.h, z, flip(look)), flip(avoid), sw, sh); return `crop=${c.w}:${c.h}:${c.x}:${c.y}`; };
   const grow = (w, h) => (zoomExpr ? `scale=w='2*trunc(${w}*(${zoomExpr})/2)':h='2*trunc(${h}*(${zoomExpr})/2)':eval=frame:flags=bicubic` : `scale=${w}:${h}:flags=bicubic`);
   const D = n3(tl.total); f.push(`color=black:s=${W}x${H}:r=${FPS}:d=${D}[bg]`); let last;
   if (L.mode === "full") { const h = Math.min(H, 2 * Math.round((W * sh) / sw / 2)); f.push(`[${v}]split[f1][f2];[f1]${crop(null, { w: W, h: H })},scale=270:480,boxblur=12:2,scale=${W}:${H},eq=brightness=-0.12[fb];[f2]${sh / sw > H / W ? crop(null, { w: W, h: H }) + "," : ""}${grow(W, h)}[ff];[bg][fb]overlay[b0];[b0][ff]overlay=(W-w)/2:(H-h)/2[base]`); last = "base"; }
   else {
-    const c = L.cam, cam = L.mode === "crop" ? (channel?.game && !channel?.cam ? channel.game : null) : channel?.cam, two = L.mode === "game"; f.push(`[${v}]${two ? "split[c0][g0];[c0]" : ""}${crop(cam, c, preset.layout.camZoom)},${grow(c.w, c.h)}[cam]`); f.push(`[bg][cam]overlay=(W-w)/2:${c.y}+(${c.h}-h)/2[base]`); last = "base";
-    if (two) { const b = L.bottom; f.push(`[g0]${crop(channel?.game, b, 1)},scale=${b.w}:${b.h}[game];[base][game]overlay=${b.x}:${b.y}[base2]`); last = "base2"; }
+    const c = L.cam, whole = L.mode === "crop", cam = whole ? (channel?.game && !channel?.cam ? channel.game : null) : channel?.cam, two = L.mode === "game", face = whole && channel?.cam ? null : channel?.focus; f.push(`[${v}]${two ? "split[c0][g0];[c0]" : ""}${crop(cam, c, preset.layout.camZoom, face)},${grow(c.w, c.h)}[cam]`); f.push(`[bg][cam]overlay=(W-w)/2:${c.y}+(${c.h}-h)/2[base]`); last = "base";
+    if (two) { const b = L.bottom; f.push(`[g0]${crop(channel?.game, b, 1, null, channel?.game ? null : channel?.cam)},scale=${b.w}:${b.h}[game];[base][game]overlay=${b.x}:${b.y}[base2]`); last = "base2"; }
   }
   f.push(`[${last}][${overlayIn}:v]overlay=0:0:alpha=premultiplied:eof_action=repeat${fx.grain ? ",noise=alls=9:allf=t" : ""},trim=0:${D},format=yuv420p[vout]`);
   let a = `[ac]${tl.speed !== 1 ? `atempo=${tl.speed},` : ""}${audio ? "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000," : ""}`; const voice = extra.find((x) => x.kind === "voice"), music = extra.find((x) => x.kind === "music");
@@ -55,6 +55,9 @@ export function buildGraph({ tl, L, preset, info, channel, zoomExpr, extra }) {
   f.push(`${mixIn.join("")}${mixIn.length > 1 ? `amix=inputs=${mixIn.length}:duration=first:normalize=0,` : ""}alimiter=limit=0.95,atrim=0:${D}[aout]`);
   return f.join(";");
 }
+
+// Что где в кадре: отмеченное вручную важнее того, что сервис нашёл сам
+export const viewOf = (ch, auto) => (ch && !ch.cam && auto ? { ...ch, cam: auto.cam, focus: auto.focus && !(ch.game && !auto.cam) ? auto.focus : null } : ch);
 
 export async function render({ raw, clip, channel, preset, hypno, out, voiceFile, onProgress = () => {}, quality = "veryfast" }) {
   fontsReady(); const info = await probe(raw), game = preset.layout.mode === "auto" ? await hasGame(raw, clip.start, clip.end - clip.start, channel?.cam) : false;

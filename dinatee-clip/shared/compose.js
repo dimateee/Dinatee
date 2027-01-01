@@ -12,16 +12,24 @@ export function layout(preset, { hasGame = false } = {}) {
   if (mode === "full" || mode === "crop") return { mode, cam: { x: 0, y: 0, w: W, h: H }, bottom: null };
   return { mode, cam: { x: 0, y: 0, w: W, h: cut }, bottom: { x: 0, y: cut, w: W, h: H - cut } };
 }
-// Вырезаем из области источника кусок с нужными пропорциями (как background-size: cover)
-export function coverCrop(area, sw, sh, dw, dh, zoom = 1) {
+// Вырезаем из области источника кусок с нужными пропорциями (как background-size: cover).
+// focus — точка, которая должна остаться в кадре: лицо. Без неё режем по центру
+export function coverCrop(area, sw, sh, dw, dh, zoom = 1, focus = null) {
   const a = area ? { x: area.x * sw, y: area.y * sh, w: area.w * sw, h: area.h * sh } : { x: 0, y: 0, w: sw, h: sh };
   const k = dw / dh; let w = a.w, h = a.h;
   if (w / h > k) w = h * k; else h = w / k;
   w /= zoom; h /= zoom;
   const even = (v) => Math.max(2, Math.floor(v / 2) * 2);
   const r = { w: even(w), h: even(h) };
-  r.x = Math.floor(Math.min(Math.max(0, a.x + (a.w - w) / 2), sw - r.w)); r.y = Math.floor(Math.min(Math.max(0, a.y + (a.h - h) / 2), sh - r.h));
+  const put = (from, size, cut, at, full) => Math.floor(Math.min(Math.max(0, at === null ? from + (size - cut) / 2 : Math.min(Math.max(from, at), Math.max(from, from + size - cut))), full));
+  r.x = put(a.x, a.w, w, focus ? focus.x * sw - w / 2 : null, sw - r.w); r.y = put(a.y, a.h, h, focus ? focus.y * sh - h * 0.42 : null, sh - r.h);
   return r;
+}
+
+// Сдвигаем игру вбок, чтобы из-под неё не выглядывал край вебки. Если пришлось бы уехать далеко, оставляем центр
+export function dodge(r, cam, sw, sh) {
+  if (!cam) return r; const a = cam.x * sw, b = a + cam.w * sw; if (cam.y * sh >= r.y + r.h || (cam.y + cam.h) * sh <= r.y || b <= r.x || a >= r.x + r.w) return r;
+  const x = (a + b) / 2 < r.x + r.w / 2 ? Math.ceil(b) : Math.floor(a - r.w); return Math.abs(x - r.x) <= r.w * 0.22 && x >= 0 && x + r.w <= sw ? { ...r, x } : r;
 }
 
 /* ---------- Таймлайн ---------- */
