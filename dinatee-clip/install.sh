@@ -30,6 +30,10 @@ if ! need docker; then
   say "Ставлю Docker"; curl -fsSL https://get.docker.com | $SUDO sh
 fi
 DOCKER=docker; docker info >/dev/null 2>&1 || DOCKER="$SUDO docker"
+if ! $DOCKER info >/dev/null 2>&1 && [ "$(uname -s)" = Linux ]; then
+  say "Запускаю Docker"; $SUDO systemctl enable --now docker >/dev/null 2>&1 || $SUDO service docker start >/dev/null 2>&1 || true
+  for i in $(seq 15); do $DOCKER info >/dev/null 2>&1 && break; sleep 1; done
+fi
 $DOCKER info >/dev/null 2>&1 || die "Docker установлен, но не запущен. Запусти его: sudo systemctl start docker"
 $DOCKER compose version >/dev/null 2>&1 || die "Нужен Docker с командой compose. Обнови Docker"
 
