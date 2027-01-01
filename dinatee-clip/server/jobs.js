@@ -50,7 +50,8 @@ const WORK = {
       if (!file || !fs.existsSync(file)) await load(rec.url);
       const info = await probe(file); await frame(file, Math.min(info.duration / 2, 600), at("files", `frame-${ch.id}.jpg`), 1280).catch(() => {}); Channels.set(ch.id, { frameAt: Date.now() });
       // Клип зрителей уже отобран людьми: берём из него один лучший отрезок без порога
-      const r = await analyze(file, rec.viewer ? { ...ch, strict: "custom", minScore: 0, limit: 1, title: rec.title.slice(0, 90) } : ch, { stage: (s, p) => stage(s, 0.25 + p * 0.35), warn }); const made = [];
+      const cur = Channels.get(ch.id) || ch; // настройки могли поменять, пока видео качалось
+      const r = await analyze(file, rec.viewer ? { ...cur, strict: "custom", minScore: 0, limit: 1, title: rec.title.slice(0, 90) } : cur, { stage: (s, p) => stage(s, 0.25 + p * 0.35), warn }); const made = [];
       for (const [i, m] of r.moments.entries()) {
         stage(`Монтирую клип ${i + 1} из ${r.moments.length}`, 0.6 + (0.4 * i) / r.moments.length); if (!Channels.get(ch.id)) break;
         const clip = Clips.add({ channelId: ch.id, recordingId: rec.id, status: "render", score: m.score, reason: m.reason, votes: m.votes, judges: m.judges, title: m.title, caption: m.caption || "", tags: m.tags || [], text: m.text });
