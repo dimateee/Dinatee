@@ -82,6 +82,6 @@ export async function analyze(file, channel, { stage = () => {}, warn = () => {}
   /* Заголовки и подписи */
   const talk = good.filter((m) => m.text);
   for (const b of batches(talk)) { stage("Придумываю заголовки", 0.86); const t = await first("titler", (ai) => ask(ai, "titler", brief(b))); t.errors?.forEach(warn); t.value?.titles.forEach((x) => { const m = b.find((m) => m.n === x.id); if (m && x.title.trim()) m.title = x.title.trim().slice(0, 90); }); const c = await first("caption", (ai) => ask(ai, "caption", brief(b))); c.errors?.forEach(warn); c.value?.captions.forEach((x) => { const m = b.find((m) => m.n === x.id); if (m) { m.caption = x.text.trim().slice(0, 1500); m.tags = x.tags.map((t) => t.replace(/[#\s]/g, "")).filter(Boolean).slice(0, 8); } }); }
-  for (const m of good) m.title ||= (m.text.match(/[^.!?…]+[.!?…]?/)?.[0] || "").trim().split(/\s+/).slice(0, 7).join(" ").replace(/[.,]$/, "");
+  for (const m of good) m.title ||= channel.title || (m.text.match(/[^.!?…]+[.!?…]?/)?.[0] || "").trim().split(/\s+/).slice(0, 7).join(" ").replace(/[.,]$/, "");
   return { duration: dur, moments: good, found: list.length, words: words.length, level: at2(0) };
 }

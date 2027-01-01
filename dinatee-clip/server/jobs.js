@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import { Accounts, Channels, Clips, Jobs, Posts, Recordings, kv } from "./db.js";
 import { at, cfg } from "./config.js";
-import { download, isLive, recordLive, vods } from "./sources.js";
+import { VIEWER, download, extras, isLive, recordLive, vods } from "./sources.js";
 import { analyze } from "./analyze.js";
 import { first, speak } from "./ai.js";
 import { PAD, cutRaw, demoSource, DEMO_CAM, pickHypno, presetOf, render, withOffer } from "./render.js";
@@ -38,14 +38,19 @@ const WORK = {
     const ch = Channels.get(j.channelId); let rec = Recordings.get(j.recordingId); if (!ch || !rec) return "Канал удалён";
     let file = rec.file && at("rec", rec.file);
     try {
-      // Дали только ссылку на канал: сами берём самое свежее видео, которое ещё не резали
+      const load = async (url) => { stage("Скачиваю видео", 0); file = await download(url, at("rec", `r${rec.id}`), (p) => stage("Скачиваю видео", p * 0.25)); rec = Recordings.set(rec.id, { file: file.split("/").pop() }); };
       if (!rec.url && !file) {
-        stage("Ищу последнее видео канала", 0); const seen = new Set(Recordings.list((r) => r.channelId === ch.id).map((r) => r.url)), v = (await vods(ch)).find((x) => !seen.has(x.url)); signal.throwIfAborted(); if (!v) throw new Error("На канале нет новых видео. Выбери «Эфир», и клипы пойдут, когда канал выйдет в эфир");
-        rec = Recordings.set(rec.id, { url: v.url, title: v.title }); Jobs.set(j.id, { title: `${ch.name}: ${v.title}` });
+        // Дали только ссылку на канал: берём самое свежее видео, которое ещё не резали. Не скачалось (например, только для подписчиков) — берём следующее
+        stage("Ищу последнее видео канала", 0); const seen = new Set(Recordings.list((r) => r.channelId === ch.id).map((r) => r.url)), fresh = (l) => l.filter((x) => !seen.has(x.url)), main = fresh(await vods(ch)); let why;
+        for (const next of [() => main.slice(0, ch.platform === "twitch" ? 1 : 3), async () => { const l = fresh(await extras(ch, undefined, true)), v = l.filter((x) => x.kind === VIEWER); return [...l.filter((x) => x.kind !== VIEWER).slice(0, 1), ...v.slice(0, 2)]; }]) { if (file) break; for (const v of await next()) { if (file) break; signal.throwIfAborted(); rec = Recordings.set(rec.id, { url: v.url, title: v.title, viewer: v.kind === VIEWER }); Jobs.set(j.id, { title: `${ch.name}: ${v.title}` }); try { await load(v.url); } catch (e) { signal.throwIfAborted(); why = e; warn(`«${v.title}» не скачалось, беру следующее`); } } }
+        if (!file) throw why || new Error("На канале нет новых видео. Выбери «Эфир», и клипы пойдут, когда канал выйдет в эфир");
+        // Клип зрителей короткий, поэтому берём сразу несколько лучших
+        if (rec.viewer) { const more = fresh(await extras(ch, undefined, true)).filter((x) => x.kind === VIEWER && x.url !== rec.url); for (const v of more.slice(0, Math.min(4, (ch.limit || 5) - 1))) processRecording(ch, { ...v, viewer: true }); }
       }
-      if (!file || !fs.existsSync(file)) { stage("Скачиваю запись", 0); file = await download(rec.url, at("rec", `r${rec.id}`), (p) => stage("Скачиваю запись", p * 0.25)); Recordings.set(rec.id, { file: file.split("/").pop() }); }
+      if (!file || !fs.existsSync(file)) await load(rec.url);
       const info = await probe(file); await frame(file, Math.min(info.duration / 2, 600), at("files", `frame-${ch.id}.jpg`), 1280).catch(() => {}); Channels.set(ch.id, { frameAt: Date.now() });
-      const r = await analyze(file, ch, { stage: (s, p) => stage(s, 0.25 + p * 0.35), warn }); const made = [];
+      // Клип зрителей уже отобран людьми: берём из него один лучший отрезок без порога
+      const r = await analyze(file, rec.viewer ? { ...ch, strict: "custom", minScore: 0, limit: 1, title: rec.title.slice(0, 90) } : ch, { stage: (s, p) => stage(s, 0.25 + p * 0.35), warn }); const made = [];
       for (const [i, m] of r.moments.entries()) {
         stage(`Монтирую клип ${i + 1} из ${r.moments.length}`, 0.6 + (0.4 * i) / r.moments.length); if (!Channels.get(ch.id)) break;
         const clip = Clips.add({ channelId: ch.id, recordingId: rec.id, status: "render", score: m.score, reason: m.reason, votes: m.votes, judges: m.judges, title: m.title, caption: m.caption || "", tags: m.tags || [], text: m.text });
@@ -77,7 +82,7 @@ export async function renderClip(id, onProgress) {
 export const removeClip = (id) => { rm(...["mp4", "raw.mp4", "jpg", "voice.mp3"].map((x) => at("clips", `${id}.${x}`))); Clips.del(id); };
 
 /* ---------- Записи и эфиры ---------- */
-export function processRecording(ch, { url, title, file, kind = "vod" }) { const rec = Recordings.add({ channelId: ch.id, kind, url, title: String(title || "Запись").slice(0, 200), file, status: "wait" }); enqueue("process", { channelId: ch.id, recordingId: rec.id }, `${ch.name}: ${rec.title}`); return rec; }
+export function processRecording(ch, { url, title, file, viewer = false, kind = "vod" }) { const rec = Recordings.add({ channelId: ch.id, kind: kind === "live" || kind === "file" ? kind : "vod", viewer, url, title: String(title || "Запись").slice(0, 200), file, status: "wait" }); enqueue("process", { channelId: ch.id, recordingId: rec.id }, `${ch.name}: ${rec.title}`); return rec; }
 export const startLatest = (ch) => { Channels.set(ch.id, { mode: "vod" }); return processRecording(ch, { title: "последнее видео" }); };
 export const recorders = new Map();
 export const stopLive = (id) => recorders.get(id)?.abort();
