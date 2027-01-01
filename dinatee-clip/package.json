@@ -11,6 +11,7 @@
     "dev:web": "vite",
     "build": "vite build",
     "build:demo": "vite build --mode demo",
+    "build:netlify": "vite build --mode netlify",
     "start": "node --env-file-if-exists=.env server/index.js",
     "test": "node --test --test-reporter=spec \"test/**/*.test.js\""
   },

@@ -103,6 +103,7 @@ npm run dev        # сервер на :8080
 npm run dev:web    # интерфейс с автообновлением
 npm test           # тесты, нужен ffmpeg
 npm run build:demo # один HTML-файл с демо без сервера
+npm run build:netlify # то же демо обычным сайтом: папка dist-netlify для Netlify
 ```
 
 Шрифты в `assets/fonts` распространяются по лицензии OFL, модель поиска лиц в `assets/models` по лицензии MIT, тексты лежат рядом.
