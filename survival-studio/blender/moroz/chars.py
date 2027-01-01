@@ -152,7 +152,7 @@ def mh_foot():
             if l.strip() and l[0] != '#': a = l.split(); v[int(a[0])] += w*np.array([float(x) for x in a[1:4]])
     tgt('macrodetails/caucasian-male-old.target', .7); tgt('macrodetails/caucasian-male-young.target', .3); tgt('macrodetails/universal-male-old-averagemuscle-averageweight.target', .7); tgt('macrodetails/universal-male-young-averagemuscle-averageweight.target', .3)
     v = np.stack([v[:, 0], -v[:, 2], v[:, 1]], 1)*.1; used = np.unique(np.concatenate([np.array(f) for f in fs])); z0 = v[used, 2].min(); v[:, 2] -= z0
-    keep = (v[:, 2] < .47) & (v[:, 0] > .0); F = [f for f in fs if all(keep[i] for i in f)]; ids = np.unique(np.concatenate([np.array(f) for f in F])); mp = -np.ones(len(v), int); mp[ids] = np.arange(len(ids)); V = v[ids]; F = [[mp[i] for i in f] for f in F]
+    keep = (v[:, 2] < .80) & (v[:, 0] > .0) & (v[:, 0] < .30); F = [f for f in fs if all(keep[i] for i in f)]; ids = np.unique(np.concatenate([np.array(f) for f in F])); mp = -np.ones(len(v), int); mp[ids] = np.arange(len(ids)); V = v[ids]; F = [[mp[i] for i in f] for f in F]
     low = V[V[:, 2] < .05]; toe = low[low[:, 1].argmin()]; heel = low[low[:, 1].argmax()]; an = V[(V[:, 2] > .09) & (V[:, 2] < .12)].mean(0); print('MH ступня: длина', round(float(heel[1]-toe[1]), 3), 'лодыжка', an.round(3), 'носок', toe.round(3))
     d = np.array([.151-.117, -.119-.015]); d /= np.linalg.norm(d); fd = V[V[:, 2] < .03]; c0 = fd[fd[:, 1] > fd[:, 1].min()*.3+fd[:, 1].max()*.7].mean(0)[:2]; c1 = fd[fd[:, 1] < fd[:, 1].min()*.6+fd[:, 1].max()*.4].mean(0)[:2]; e = (c1-c0)/np.linalg.norm(c1-c0)
     a = np.arctan2(d[1], d[0])-np.arctan2(e[1], e[0]); R = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]]); k = ss(.35, .12, V[:, 2])[:, None]; V[:, :2] = (V[:, :2]-an[:2])@R.T; V[:, :2] *= 1.04; V[:, :2] += np.array([.117, .012]); return V, F
@@ -165,7 +165,7 @@ _foot = None
 def feet(av, mat, name='foot', sock=False, top=.45, grow=0.0):
     global _foot
     if _foot is None: _foot = mh_foot()
-    V, F = _foot[0].copy(), _foot[1]
+    V, F = _foot[0].copy(), _foot[1]; F = [f for f in F if max(V[i, 2] for i in f) < top]; ids = np.unique(np.concatenate([np.array(f) for f in F])); mp = -np.ones(len(V), int); mp[ids] = np.arange(len(ids)); V = V[ids]; F = [[int(mp[i]) for i in f] for f in F]
     for sd, s in (('L', 1), ('R', -1)):
         v = V*[s, 1, 1]; f = [q[::-1] for q in F] if s < 0 else F; o = newmesh(f'{name}{sd}', v, f, mat)
         if sock:
@@ -174,7 +174,7 @@ def feet(av, mat, name='foot', sock=False, top=.45, grow=0.0):
         else:
             x = o.modifiers.new('sub', 'SUBSURF'); x.levels = x.render_levels = 1; applymods(o)
         v = co(o.data); t = o.data.attributes.new('tint', 'FLOAT', 'POINT'); tl = ss(-.10, -.20, v[:, 1])*.75+ss(.055, .085, v[:, 1])*ss(.05, .02, v[:, 2])*.6; t.data.foreach_set('value', np.clip(tl, 0, 1).astype('f4'))
-        z = v[:, 2]; y = v[:, 1]; wc = ss(.07, .155, z); wt = ss(-.085, -.135, y)*(1-wc); rig(o, av, {f'{sd} Calf': wc, f'{sd} Toe0': wt, f'{sd} Foot': 1-wc-wt}); av.setdefault('feet', []).append(o)
+        z = v[:, 2]; y = v[:, 1]; wc = ss(.07, .155, z); wt = ss(-.085, -.135, y)*(1-wc); th = ss(.43, .57, z)*wc; rig(o, av, {f'{sd} Calf': wc-th, f'{sd} Thigh': th, f'{sd} Toe0': wt, f'{sd} Foot': 1-wc-wt}); av.setdefault('feet', []).append(o)
 
 # ---------- сетка аватара ----------
 def cut(av, keep):
@@ -308,7 +308,7 @@ def moroz(loc=(0, 0, 0), rz=0, beard_n=60000, fur_k=1.0):
     av = avatar('Male_Adult_03'); av['mesh'].data.shape_keys.animation_data_clear(); bpy.context.view_layer.update(); av['name'] = 'Мороз'; rng = np.random.default_rng(5); furm = hair_mat('furhair', (.62, .64, .67), (.93, .94, .96), .6, .2)
     sh = coat(av); fur(sh, int(52000*fur_k), .030, furm, 'fur', 3, radius=.0009)
     cut(av, lambda c, m: 'head' in m or 'opacity' in m or (abs(c.x) > .588 and c.z < 1.14))
-    feet(av, skin_mat(), 'foot')
+    feet(av, skin_mat(), 'foot', top=.76)   # голень и низ бедра уходят под шубу — сбоку и в шаге пустоты нет
     # воротник
     col = ring('collar', .098, .098, (0, .006, 1.505), .040, tilt=-.10, sq=1.25, wob=.06, mat=felt_mat('fur_base2', FUR)); cv = co(col.data); rig(col, av, {'Neck': np.full(len(cv), .45), 'Spine2': np.full(len(cv), .55)}); fur(col, int(15000*fur_k), .030, furm, seed=5, radius=.0009)
     # кушак

@@ -85,7 +85,7 @@ def hall(lamp=1.0, room=1.0, moon=1.0, lit=1.0, hat=True, valenki=True, front=Tr
     D_['tree'] = tree((-.30, 5.0, 0), lit=lit, hat=hat)
     # лампа прихожей
     sh = sphere('plaf', .13, (-.05, 1.55, 2.56), bsdf_mat('plaf', (.9, .8, .62), .4, emit=(1, .70, .38), estr=6*lamp), seg=32); sh.scale = (1, 1, .5); sh.visible_shadow = False; D_['lamp'] = light('AREA', (-.05, 1.55, 2.47), 22*lamp, (1, .74, .46), .24, target=(-.05, 1.55, 0)); D_['lamp2'] = light('POINT', (-.05, 1.55, 2.30), 7*lamp, (1, .74, .46), .14); D_['plaf'] = sh
-    D_['sconce'] = light('AREA', (.70, .10, 1.95), 27*lamp, (1, .80, .58), .20, target=(.15, 2.0, 1.45)); D_['sconce2'] = light('AREA', (-.3, -.3, 1.0), 3.0*lamp, (1, .74, .48), .6, target=(0, 1.8, .9))
+    D_['sconce'] = light('AREA', (.70, .10, 1.95), 27*lamp, (1, .87, .72), .20, target=(.15, 2.0, 1.45)); D_['sconce2'] = light('AREA', (-.3, -.3, 1.0), 3.0*lamp, (1, .74, .48), .6, target=(0, 1.8, .9))
     D_['moon'] = light('AREA', (1.10, 6.70, 1.55), 26*moon, (.42, .60, 1), 1.0, target=(-.1, 3.2, .7))
     # коврик, валенки, обувь
     mat_ = tex_mat('Carpet012', scale=1.8, tint=(.62, .60, .58), rough=1, bump=1.6); box('mat', (.72, .46, .014), (.0, .36, .007), mat_, bevel=.006)
