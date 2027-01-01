@@ -14,6 +14,7 @@ test("плейлист записи: время, заголовок файла, 
   const l = parseMedia(`#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:7\n#EXT-X-MAP:URI="init-0.mp4"\n#EXTINF:10.000,\n0.mp4\n#EXTINF:4.5,Amazon|12\n1.mp4\n#EXT-X-DISCONTINUITY\n#EXTINF:2.0,live\n2.mp4\n#EXT-X-ENDLIST`, "https://a.b/v/i.m3u8");
   assert.deepEqual(l.segs.map((s) => [s.n, s.from, s.ad, s.jump]), [[7, 0, false, false], [8, 10, true, false], [9, 14.5, false, true]]); assert.equal(l.segs[2].init, "https://a.b/v/init-0.mp4"); assert.equal(l.duration, 16.5); assert.ok(l.ended);
 });
+test("плейлист: несколько кусков в одном файле берём по байтам", () => { const l = parseMedia("#EXTM3U\n#EXTINF:2,\n#EXT-X-BYTERANGE:100@0\na.ts\n#EXTINF:2,\n#EXT-X-BYTERANGE:50\na.ts\n#EXTINF:2,\nb.ts", "https://a.b/i.m3u8"); assert.deepEqual(l.segs.map((s) => s.range), [[0, 99], [100, 149], null]); });
 test("ссылки Kick: клип не путаем с каналом", () => { assert.equal(parseChannel("kick.com/xqc/clips/clip_1").kind, "video"); assert.equal(parseChannel("kick.com/xqc").kind, "channel"); assert.ok(isViewerClip("https://kick.com/xqc/clips/clip_1") && isViewerClip("https://www.twitch.tv/a/clip/B") && !isViewerClip("https://www.twitch.tv/videos/1")); });
 
 const real = globalThis.fetch, ask = (u, init = {}, site = "same-origin") => relay(new Request("https://me.netlify.app/relay?u=" + encodeURIComponent(u), { ...init, headers: { "sec-fetch-site": site, ...init.headers } }));

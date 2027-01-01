@@ -14,10 +14,10 @@ export function sleep(ms, signal) {
   return new Promise((ok, no) => { if (signal?.aborted) return no(signal.reason); const id = ++n; due.set(id, ok); clock.postMessage([id, ms]); signal?.addEventListener("abort", () => { if (due.delete(id)) no(signal.reason); }, { once: true }); });
 }
 // Скачать с повторами. open: адрес открыт для всех сайтов, посредник не нужен
-export async function grab(url, { as = "blob", signal, open = false, tries = 4 } = {}) {
+export async function grab(url, { as = "blob", signal, open = false, tries = 4, range } = {}) {
   if (!open && !relay.on) throw new Error("Для этого нужен посредник: выложи сайт на Netlify через GitHub");
   for (let i = 1; ; i++) {
-    let status = 0; try { const r = await fetch(open ? url : via(url), { signal: AbortSignal.any([AbortSignal.timeout(60000), ...(signal ? [signal] : [])]) }); status = r.status; if (r.ok) { const d = await r[as](); if (!open) relay.count(d.size || d.length || 0); return d; } } catch (e) { signal?.throwIfAborted(); }
+    let status = 0; try { const r = await fetch(open ? url : via(url), { headers: range ? { range: `bytes=${range[0]}-${range[1]}` } : {}, signal: AbortSignal.any([AbortSignal.timeout(60000), ...(signal ? [signal] : [])]) }); status = r.status; if (r.ok) { const d = await r[as](); if (!open) relay.count(d.size || d.length || 0); return d; } } catch (e) { signal?.throwIfAborted(); }
     if (i >= tries || [400, 401, 403, 404, 410].includes(status)) throw Object.assign(new Error(status ? `Площадка ответила ошибкой ${status}` : "Связь прервалась"), { status }); await sleep(700 * 2 ** i, signal);
   }
 }

@@ -21,7 +21,7 @@ export const NO_YOUTUBE = "YouTube не отдаёт видео другим с�
 export async function check(input) {
   const c = parseChannel(input); if (c.platform === "youtube") throw new Error(NO_YOUTUBE); if (c.kind !== "channel") return c;
   if (c.platform === "twitch") { const { user: u } = await gql(`{user(login:${q(c.name.toLowerCase())}){displayName broadcastSettings{language}}}`); if (!u) throw new Error(`Канала «${c.name}» на Twitch нет`); return { ...c, name: u.displayName || c.name, ...tongue(u.broadcastSettings?.language), login: c.name.toLowerCase() }; }
-  if (c.platform === "kick") { const k = await kick(`channels/${encodeURIComponent(c.name)}`); return { ...c, name: k.user?.username || c.name, login: c.name.toLowerCase() }; }
+  if (c.platform === "kick") { const k = await kick(`channels/${encodeURIComponent(c.name)}`); return { ...c, name: k.user?.username || c.name, ...tongue(k.livestream?.lang_iso), login: c.name.toLowerCase() }; }
   return c;
 }
 const nick = (ch) => ch.login || ch.name.toLowerCase();
@@ -31,7 +31,7 @@ export async function vods(ch) {
   const on = await live(ch).catch(() => null); return [...u.a.edges.map(vod("Эфир")).filter((v) => !on?.vod || !v.url.endsWith(on.vod)), ...u.h.edges.map(vod("Хайлайт"))];
 }
 export async function viewerClips(ch) {
-  if (ch.platform === "kick") { if (!relay.on) throw new Error("Клипы Kick идут через посредника. Выложи сайт на Netlify через GitHub, шаги на главной"); const k = await kick(`channels/${encodeURIComponent(nick(ch))}/clips`); return (k.clips || []).map((c) => ({ url: `https://kick.com/${nick(ch)}/clips/${c.id}`, title: c.title || "Клип", duration: c.duration, kind: VIEWER, src: c.clip_url })); }
+  if (ch.platform === "kick") { if (!relay.on) throw new Error("Клипы Kick идут через посредника. Выложи сайт на Netlify через GitHub, шаги на главной"); let list = []; for (const time of ["month", "all"]) { list = (await kick(`channels/${encodeURIComponent(nick(ch))}/clips?cursor=0&sort=view&time=${time}`)).clips || []; if (list.length) break; } return list.map((c) => ({ url: `https://kick.com/${nick(ch)}/clips/${c.id}`, title: c.title || "Клип", duration: c.duration, kind: VIEWER, src: c.clip_url })); }
   if (ch.platform !== "twitch") return []; for (const period of ["LAST_MONTH", "ALL_TIME"]) { const { user: u } = await gql(`{user(login:${q(nick(ch))}){clips(first:20,criteria:{period:${period},sort:VIEWS_DESC}){edges{node{slug title durationSeconds}}}}}`), l = (u?.clips?.edges || []).map(({ node: c }) => ({ url: `https://www.twitch.tv/${nick(ch)}/clip/${c.slug}`, title: c.title || "Клип", duration: c.durationSeconds, kind: VIEWER })); if (l.length) return l; } return [];
 }
 // Идёт ли эфир. vod — номер записи, которая пишется прямо сейчас: по ней эфир режется дешевле всего
@@ -52,7 +52,7 @@ export async function openLive(ch, on, signal) {
 }
 // Клип зрителей целиком
 export async function clipFile(url, signal) {
-  if (/kick\.com/.test(url)) { const id = url.split("/").pop().split("?")[0], k = await kick("clips/" + encodeURIComponent(id)), src = k.clip?.clip_url || k.clip_url; if (!src) throw new Error("Kick не отдал этот клип"); let list = parseMedia(await grab(src, { as: "text", signal }), src); if (list.master) { const v = best(parseMaster(await grab(src, { as: "text", signal }), src).video); list = parseMedia(await grab(v.url, { as: "text", signal }), v.url); } const parts = []; for (const s of list.segs) parts.push(await grab(s.url, { signal })); return Object.assign(new Blob([...(list.segs[0]?.init ? [await grab(list.segs[0].init, { signal })] : []), ...parts]), { title: (k.clip || k).title }); }
+  if (/kick\.com/.test(url)) { const id = url.split("/").pop().split("?")[0], k = await kick("clips/" + encodeURIComponent(id)), src = k.clip?.clip_url || k.clip_url; if (!src) throw new Error("Kick не отдал этот клип"); let list = parseMedia(await grab(src, { as: "text", signal }), src); if (list.master) { const v = best(parseMaster(await grab(src, { as: "text", signal }), src).video); list = parseMedia(await grab(v.url, { as: "text", signal }), v.url); } const parts = []; for (const s of list.segs) parts.push(await grab(s.url, { range: s.range, signal })); return Object.assign(new Blob([...(list.segs[0]?.init ? [await grab(list.segs[0].init, { signal })] : []), ...parts]), { title: (k.clip || k).title }); }
   const { c } = await gql(`{c:clip(slug:${q(url.split("/").pop())}){playbackAccessToken(params:${PLAYER}){value signature} videoQualities{quality sourceURL} title language}}`); if (!c) throw new Error("Этот клип уже удалили");
   const list = (c.videoQualities || []).filter((v) => +v.quality <= 1080).sort((a, b) => /h264/.test(b.sourceURL) - /h264/.test(a.sourceURL) || b.quality - a.quality); if (!list.length) throw new Error("Twitch не отдал видео этого клипа");
   return grab(`${list[0].sourceURL}?` + new URLSearchParams({ sig: c.playbackAccessToken.signature, token: c.playbackAccessToken.value }), { open: true, signal }).then((b) => Object.assign(b, { title: c.title }, tongue(c.language)));
