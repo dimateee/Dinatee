@@ -16,7 +16,7 @@ const IDLE = 10 * 60e3;
 let proc = null, seq = 0, idle = null; const wait = new Map();
 function start() {
   if (proc) return proc;
-  const p = spawn(python(), [path.join(here, "worker.py")], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", HF_HUB_DISABLE_TELEMETRY: "1", HF_HUB_DISABLE_XET: "1" } }); proc = p; let err = "";
+  const p = spawn(python(), [path.join(here, "worker.py")], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", HF_HUB_DISABLE_TELEMETRY: "1", ORT_DISABLE_TELEMETRY: "1", HF_HUB_DISABLE_XET: "1" } }); proc = p; let err = "";
   const fail = (m) => { if (proc === p) proc = null; for (const [id, w] of wait) if (w.p === p) { wait.delete(id); w.no(new Error(m)); } };
   p.stderr.on("data", (d) => (err = (err + d).slice(-2000))); p.stdin.on("error", () => {});
   p.on("error", () => fail("На сервере нет Python")); p.on("close", (c, sig) => fail(sig === "SIGKILL" ? "Встроенному помощнику не хватило памяти. Выбери модель «Быстрая»" : `Встроенный помощник остановился: ${err.trim().split("\n").at(-1)?.slice(0, 200) || "код " + c}`));

@@ -1,0 +1,6 @@
+# Встроенный слух и поиск вебки
+faster-whisper==1.2.1
+ctranslate2==4.9.5
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95
+numpy==2.6.0

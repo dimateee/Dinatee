@@ -1,6 +1,9 @@
 services:
   app:
-    build: .
+    build:
+      context: .
+      args:
+        YTDLP_DATE: ${YTDLP_DATE:-}
     restart: unless-stopped
     env_file:
       - path: .env

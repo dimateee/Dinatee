@@ -15,7 +15,18 @@ def reply(o):
     OUT.flush()
 
 
+def quiet():
+    """onnxruntime по умолчанию шлёт статистику разработчикам. Нам это не нужно"""
+    try:
+        import onnxruntime
+
+        onnxruntime.disable_telemetry_events()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def stt(q):
+    quiet()
     from faster_whisper import WhisperModel
 
     name = q["model"]
