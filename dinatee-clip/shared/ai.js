@@ -89,7 +89,8 @@ export function toWords(j) {
   let w = (j.words || []).filter((x) => !x.type || x.type === "word").map((x) => ({ t: String(x.text ?? x.word ?? x.t ?? "").trim(), s: +(x.start ?? x.s), e: +(x.end ?? x.e) }));
   // Если сервис вернул только фразы, раскладываем слова внутри фразы по длине
   if (!w.length) for (const g of j.segments || []) { const p = String(g.text || "").trim().split(/\s+/).filter(Boolean), n = p.join("").length || 1; let s = +g.start; for (const t of p) { const d = ((g.end - g.start) * t.length) / n; w.push({ t, s, e: s + d }); s += d; } }
-  return w.filter((x) => x.t && Number.isFinite(x.s) && Number.isFinite(x.e));
+  // «что» и «-то» распознаются отдельно, на экране это одно слово
+  const out = []; for (const x of w) { if (!x.t || !Number.isFinite(x.s) || !Number.isFinite(x.e)) continue; const p = out.at(-1); if (p && /^-\p{L}/u.test(x.t) && /\p{L}$/u.test(p.t)) Object.assign(p, { t: p.t + x.t, e: x.e }); else out.push(x); } return out;
 }
 /* ---------- Текст в речь ---------- */
 export async function speak(ai, text) {

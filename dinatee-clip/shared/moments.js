@@ -37,8 +37,12 @@ const lines = (words) => { const out = []; let cur = null; for (const w of words
 // Надпись без ИИ: короткая законченная фраза поближе к кульминации, восклицания и вопросы в приоритете
 export function phrase(m) {
   const all = []; let cur = []; for (const w of m.words.filter((w) => w.s >= m.start && w.e <= m.end)) { cur.push(w); if (/[.!?…]$/.test(w.t)) { all.push(cur); cur = []; } } if (cur.length) all.push(cur);
-  const len = Math.max(1, m.end - m.start), rate = (l) => (/[!?]$/.test(l.at(-1).t) ? 0.35 : 0) - Math.abs((l[0].s + l.at(-1).e) / 2 - m.peak) / len - (new Set(l.map((w) => w.t.toLowerCase())).size < l.length * 0.7 ? 1 : 0), good = all.filter((l) => l.length >= 3 && l.length <= 8 && l.map((w) => w.t).join("").length >= 10).sort((a, b) => rate(b) - rate(a))[0];
-  return (good || (all[0] || []).slice(0, 7)).map((w) => w.t).join(" ").replace(/[.,…]+$/, "").replace(/^./u, (x) => x.toUpperCase());
+  // Со строчной буквы начинается хвост фразы, которую клип обрезал
+  const len = Math.max(1, m.end - m.start), rate = (l) => (/[!?]$/.test(l.at(-1).t) ? 0.35 : 0) - (/^\p{Ll}/u.test(l[0].t) ? 0.5 : 0) - Math.abs((l[0].s + l.at(-1).e) / 2 - m.peak) / len - (new Set(l.map((w) => w.t.toLowerCase())).size < l.length * 0.7 ? 1 : 0), top = (list) => list.sort((a, b) => rate(b) - rate(a))[0];
+  let best = top(all.filter((l) => l.length >= 3 && l.length <= 8 && l.map((w) => w.t).join("").length >= 10));
+  // Коротких фраз нет: берём начало длинной, по возможности до запятой, и не обрываем на предлоге
+  if (!best) { best = (top(all.filter((l) => l.length > 8).map((l) => l.slice(0, 7))) || (all[0] || [])).slice(0, 7); const comma = best.findLastIndex((w) => /,$/.test(w.t)); if (comma >= 2) best = best.slice(0, comma + 1); while (best.length > 3 && /^(и|а|но|в|во|на|с|со|к|у|о|об|по|за|из|от|до|для|что|как|не|ни|я|ну|или|же|бы|the|a|an|to|of|and|in|on|i)$/i.test(best.at(-1).t)) best = best.slice(0, -1); }
+  return best.map((w) => w.t).join(" ").replace(/[.,…]+$/, "").replace(/^./u, (x) => x.toUpperCase());
 }
 
 // Всё, что зависит от места работы, приходит снаружи: на сервере это ffmpeg, в браузере WebCodecs.
