@@ -1,0 +1,54 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { timeline, mapWords, groupWords, layout, coverCrop } from "../shared/compose.js";
+import { DEFAULT_PRESET as D, merge, threshold, lengthRange } from "../shared/preset.js";
+import { buildPlan, perDay, slotsFor, dayStart } from "../shared/plan.js";
+import { createHypno, randomHypno, HYPNO_TYPES } from "../shared/hypno.js";
+
+test("таймлайн: простой клип", () => {
+  const tl = timeline({ start: 100, end: 130, peak: 115 }, D);
+  assert.equal(tl.total, 30); assert.equal(tl.segs.length, 1); assert.equal(tl.peak, 15);
+});
+test("таймлайн: хук, пауза и ускорение складываются", () => {
+  const p = merge(D, { hook: { on: true, seconds: 2 }, pause: { on: true, file: "x", at: 0.5, seconds: 3 }, fx: { speed: 1.25 } });
+  const tl = timeline({ start: 100, end: 130, peak: 120 }, p);
+  assert.ok(Math.abs(tl.total - (2 + 30 / 1.25 + 3)) < 1e-9);
+  assert.ok(Math.abs(tl.pause.to - tl.pause.from - 3) < 1e-9);
+  const w = mapWords([{ t: "пик", s: 120, e: 120.4 }], tl);
+  assert.equal(w.length, 2, "слово из кульминации звучит и в хуке, и на своём месте");
+  assert.ok(w[1].s > tl.pause.to);
+});
+test("субтитры режутся по паузам и точкам", () => {
+  const g = groupWords([{ t: "да.", s: 0, e: 0.3 }, { t: "а", s: 0.4, e: 0.5 }, { t: "вот", s: 2, e: 2.2 }], 3);
+  assert.deepEqual(g.map((x) => x.words.length), [1, 1, 1]);
+});
+test("раскладка: авто выбирает игру или залипалку", () => {
+  assert.equal(layout(D, { hasGame: true }).mode, "game"); assert.equal(layout(D).mode, "hypno");
+  const r = coverCrop(null, 1920, 1080, 1080, 864); assert.ok(Math.abs(r.w / r.h - 1.25) < 0.01 && r.x + r.w <= 1920);
+  const s = coverCrop({ x: 0.7, y: 0.7, w: 0.3, h: 0.3 }, 1920, 1080, 1080, 864); assert.ok(s.x >= 1344 && s.x + s.w <= 1920 && s.y + s.h <= 1080);
+});
+test("строгость и длина", () => {
+  assert.equal(threshold({ strict: "custom", minScore: 42 }), 42); assert.deepEqual(lengthRange({ lengths: [] }), [[10, 70]]);
+});
+const now = Date.UTC(2027, 0, 1, 6), acc = (o) => ({ id: 1, enabled: true, perDay: 2, channels: [5], from: 10, to: 22, gap: 60, ...o });
+test("план: прогрев по этапам", () => {
+  const a = acc({ warmup: { on: true, since: now, stages: [{ days: 7, perDay: 1 }, { days: 7, perDay: 2 }, { days: 0, perDay: 3 }] } });
+  assert.deepEqual([0, 6, 7, 13, 14, 29].map((d) => perDay(a, now + d * 864e5, 180)), [1, 1, 2, 2, 3, 3]);
+});
+test("план: слоты в окне и не чаще заданного", () => {
+  for (const o of [{ perDay: 6 }, { perDay: 4, from: 20, to: 2 }]) for (let d = 0; d < 20; d++) {
+    const a = acc(o), day = now + d * 864e5, s = slotsFor(a, day, 180), z = dayStart(day, 180), to = a.to <= a.from ? a.to + 24 : a.to;
+    assert.equal(s.length, o.perDay); s.forEach((x, i) => { assert.ok(x >= z + a.from * 36e5 && x <= z + to * 36e5); if (i) assert.ok(x - s[i - 1] >= 60 * 6e4); });
+  }
+});
+test("план: лучшие клипы первыми, без повторов, пустые слоты видны", () => {
+  const clips = [1, 2, 3].map((id) => ({ id, channelId: 5, status: "ready", score: id * 10, created: id })), plan = buildPlan({ accounts: [acc({})], clips, now, days: 3 });
+  assert.equal(plan.length, 6); assert.deepEqual(plan.map((p) => p.clipId), [3, 2, 1, null, null, null]);
+  const again = buildPlan({ accounts: [acc({})], clips, posts: [{ accountId: 1, clipId: 3, at: plan[0].at }], now, days: 1 });
+  assert.deepEqual(again.map((p) => p.clipId), [2]);
+});
+test("залипалки: одинаковый seed даёт одинаковую картинку, координаты конечны", () => {
+  const log = (cfg) => { const a = [], c = new Proxy({ globalAlpha: 1, createLinearGradient: () => ({ addColorStop() {} }) }, { get: (o, k) => (k in o ? o[k] : (...v) => { v.forEach((n) => typeof n === "number" && assert.ok(Number.isFinite(n), cfg.type)); a.push(k, ...v); }), set: (o, k, v) => ((o[k] = v), true) }); const h = createHypno(cfg); h.step(60 * 40); h.draw(c, 0, 0, 100, 100); return JSON.stringify(a); };
+  for (const type of Object.keys(HYPNO_TYPES)) { const cfg = { ...randomHypno(9), type, params: {} }; assert.equal(log(cfg), log(cfg)); }
+  for (let i = 0; i < 40; i++) log(randomHypno(i));
+});

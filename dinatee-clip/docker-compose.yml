@@ -1,0 +1,17 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    ports: ["${BIND:-127.0.0.1}:8080:8080"]
+    volumes: ["./data:/data"]
+  # HTTPS на своём домене: docker compose --profile https up -d
+  https:
+    image: caddy:2
+    profiles: [https]
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to app:8080
+    ports: ["80:80", "443:443"]
+    volumes: ["./data/caddy:/data"]
