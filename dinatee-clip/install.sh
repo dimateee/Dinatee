@@ -9,8 +9,12 @@ set -euo pipefail
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 die() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 REPO=https://github.com/dimateee/Dinatee.git
+BRANCH=${DINATEE_BRANCH:-claude/focused-lovelace-xqjvlm}
 TARGET=${DINATEE_DIR:-$HOME/dinatee}
 
+# Всё внутри функции: так bash сначала читает скрипт целиком, и программы внутри не съедают его остаток при запуске через curl | bash
+main() {
+local DOMAIN_ARG OPEN UPDATE SUDO DOCKER HERE PROFILE URL ok a i
 DOMAIN_ARG= OPEN= UPDATE=
 for a in "$@"; do case $a in
   --open) OPEN=1 ;; --update) UPDATE=1 ;; -*) die "Не знаю параметр $a" ;;
@@ -34,7 +38,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || pwd)
 if [ ! -f "$HERE/server/worker.py" ]; then
   need git || { say "Ставлю git"; $SUDO apt-get update -qq && $SUDO apt-get install -y -qq git; }
   if [ -d "$TARGET/.git" ]; then git -C "$TARGET" pull --ff-only; else
-    say "Скачиваю проект в $TARGET"; git clone --depth 1 ${DINATEE_BRANCH:+-b "$DINATEE_BRANCH"} "$REPO" "$TARGET"
+    say "Скачиваю проект в $TARGET"; git clone --depth 1 -b "$BRANCH" "$REPO" "$TARGET"
   fi
   HERE=$TARGET/dinatee-clip; [ -f "$HERE/server/worker.py" ] || die "В этой ветке нет сервиса. Укажи ветку: DINATEE_BRANCH=имя"
 elif [ -n "$UPDATE" ] && [ -d "$HERE/../.git" ]; then git -C "$HERE" pull --ff-only || say "Код обновить не вышло, обновляю только загрузчик видео"; fi
@@ -46,7 +50,11 @@ put() { local t; t=$(mktemp); if grep -q "^$1=" .env; then awk -v k="$1" -v v="$
 [ -n "$(get PASSWORD)" ] || put PASSWORD "$(od -An -N9 -tx1 /dev/urandom | tr -d ' \n')"
 if [ -n "$DOMAIN_ARG" ]; then put DOMAIN "$DOMAIN_ARG"; put PUBLIC_URL "https://$DOMAIN_ARG"; fi
 [ -z "$OPEN" ] || put BIND 0.0.0.0
-if [ -n "$UPDATE" ]; then YTDLP_DATE=$(date +%F); export YTDLP_DATE; fi # новая дата заставит Docker поставить свежий yt-dlp
+[ -z "$UPDATE" ] || put YTDLP_DATE "$(date +%F)" # новая дата заставит Docker поставить свежий yt-dlp
+
+local mem; mem=$(awk '/MemTotal/ { print int($2 / 1024) }' /proc/meminfo 2>/dev/null || echo 9999)
+[ "$mem" -ge 3500 ] || say "Внимание: на сервере всего $mem МБ памяти, для нарезки нужно от 4 ГБ. Монтаж может обрываться"
+if [ -n "$(get DOMAIN)" ] && need getent && ! getent ahosts "$(get DOMAIN)" >/dev/null; then say "Внимание: домен $(get DOMAIN) пока никуда не направлен. Добавь у регистратора запись A с IP этого сервера, https включится сам после этого"; fi
 
 PROFILE=(); [ -z "$(get DOMAIN)" ] || PROFILE=(--profile https)
 say "Собираю и запускаю. В первый раз это несколько минут"
@@ -62,3 +70,5 @@ say "Готово: $URL"
 echo "Пароль:  $(get PASSWORD)"
 echo "Файлы:   $HERE/data (делай копию этой папки)"
 [ "$URL" != http://localhost:8080 ] || echo "С другого компьютера: ssh -L 8080:localhost:8080 пользователь@сервер, потом открой $URL"
+}
+main "$@" </dev/null

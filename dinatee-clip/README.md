@@ -16,7 +16,7 @@
 Одна команда поставит Docker, скачает проект, придумает пароль и всё запустит:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/dimateee/Dinatee/claude/focused-lovelace-xqjvlm/dinatee-clip/install.sh | DINATEE_claude/focused-lovelace-xqjvlm=claude/focused-lovelace-xqjvlm bash -s -- clip.example.ru
+curl -fsSL https://raw.githubusercontent.com/dimateee/Dinatee/claude/focused-lovelace-xqjvlm/dinatee-clip/install.sh | bash -s -- clip.example.ru
 ```
 
 Вместо `clip.example.ru` впиши свой домен, заранее направленный на сервер: https включится сам. Без домена есть два варианта: `--open` откроет сервис по IP сервера (без шифрования), а запуск без параметров оставит доступ только с самого сервера. В конце команда покажет адрес и пароль.
