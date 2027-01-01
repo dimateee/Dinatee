@@ -232,11 +232,11 @@ export const Db4: React.FC<{ withAudio?: boolean }> = ({ withAudio = true }) => 
                 <Person x={330} y={1500} s={2.05} look={ME} pose={{ ...NEUTRAL, torso: 6 + 2 * Math.sin(frame / 10), head: 12, armL: { sh: 34, el: -72, wr: 0 }, expr: { brow: 0.5, browTilt: 1, mouth: "o", blink: frame % 60 < 5 ? 1 : 0 } }} flip />
               </Archive>
             </g>)}
-          {s === "problem" && <DoorSlit gap={50 + 230 * sm(ramp(f, 0.25, 0.8))}><g transform={camT({ x: STX + 20, y: GY - 350, z: 1.25 })}><Library frame={frame}><Person x={STX} y={GY} s={S} look={STRANGER} pose={stStand} /></Library></g></DoorSlit>}
+          {s === "problem" && <DoorSlit gap={50 + 230 * sm(ramp(f, 0.25, 0.8))}><g transform={camT({ x: STX + 20, y: GY - 350, z: 1.25 })}><Library frame={frame} sign={false}><Person x={STX} y={GY} s={S} look={STRANGER} pose={stStand} /></Library></g></DoorSlit>}
           {inHall && (() => {
             const w = (
               <g transform={camT(hall)}>
-                <Library frame={frame} shadows={late ? <Person x={STX} y={GY} s={S} look={strLook} pose={strPose} /> : undefined}>
+                <Library frame={frame} sign={false} shadows={late ? <Person x={STX} y={GY} s={S} look={strLook} pose={strPose} /> : undefined}>
                   <Vent x={-330} y={330} open={1} frame={frame} />
                   {/* пол ниже кадра зала — чтобы низ не был пустым */}
                   <rect x={-900} y={1849} width={3000} height={420} fill="#0E0B09" /><path d="M -139 1818 L 1219 1818 L 1486 2230 L -406 2230 Z" fill="#431B1B" />

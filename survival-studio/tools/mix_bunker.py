@@ -77,6 +77,9 @@ if EP.startswith("svet-") or EP.startswith("cam-") or EP.startswith("db-") or EP
                 c += 1
                 if c == k: return x["start"]
         raise KeyError(word)
+    def _te(word, k=1):  # конец слова
+        t = _ts(word, k)
+        return next(x["end"] for x in _w if x["start"] == t)
 if EP == "podval-2b":  # ветка «Впускаем»: стук, засов, гости, удар, свист Сони
     z = _ts("ноль")
     CFG.update(end=_w[-1]["end"], beat=(_ts("две"), z - 0.4), tick=(0.3, z - 0.4), radio=(_ts("оставайтесь") - 1.2, _ts("оставайтесь") + 2.0),
@@ -102,10 +105,10 @@ if EP == "db-4":  # «Книга»: ковёр/паркет, «ухо твари
               (_ts("правило", 3), "shelter"), (_ts("была"), "silence"), (_ts("тварь", 3), "dread"), (_ts("что", 2), "end")],
         sfx=[(0.0, "boom"), (0.1, "growl"), (0.3, "clicks"), (_ts("не") + 0.1, "cough"), (_ts("аня"), "cough_m"), (_ts("ковер") + 0.32, "thud_rug"), (_ts("паркет") + 0.3, "thud"),
              (_ts("кашляй") + 0.2, "cough_m"), (_ts("удара"), "thud"), (_ts("бросок") + 0.25, "whoosh"), (_ts("бросок") + 0.4, "flap:0.5"), (hit, "thud"), (_ts("кашляет") + 0.1, "cough_m"),
-             (_ts("тварь", 2), "growl"), (_ts("срывается"), "gallop:2.6"), (_ts("проносится") - 0.1, "whoosh"), (_ts("проносится") + 0.4, "clicks"), (_ts("вздрогнул"), "inhale"),
+             (_ts("тварь", 2), "growl"), (_ts("срывается"), "gallop:2.6"), (_ts("проносится") - 0.1, "whoosh"), (_ts("проносится") + 0.4, "clicks"), (_te("вздрогнул") + 0.03, "inhale"),
              (_ts("рвет") - 0.1, "rip"), (_ts("рвет") + 0.5, "rip"), (_ts("части"), "rip"), (_ts("поймет"), "clicks"), (_ts("и", 3) + 0.1, "rumble"),
              (_ts("бьет", 2) - 0.1, f"rain:{fade - rain + 3.2:.1f}:2.6"), (_ts("пятьдесят") + 0.4, "rumble"), (_ts("идем"), "steps:2.4"), (_ts("скрипучую") + 0.35, "creak"),
-             (_ts("петли"), "click"), (_ts("мы"), "door"), (_ts("тварь", 3) + 0.2, "clicks"), (_ts("трогает"), "growl"), (_ts("снимает"), "tape"), (_ts("там") + 0.0, "boom"), (_ts("там") + 0.1, "flap:0.8"),
+             (_ts("петли"), "click"), (_ts("мы"), "door"), (_te("лицу") + 0.05, "clicks"), (_te("трогает") + 0.05, "growl"), (_ts("снимает"), "tape"), (_ts("там") + 0.0, "boom"), (_ts("там") + 0.1, "flap:0.8"),
              (_ts("такие"), "clicks"), (_ts("пиши"), "clicks")])
 if EP == "db-3":  # «Вентиль»: струя, шаги твари, визг, замирание, капли в ткань, кашель
     end = _w[-1]["end"]
@@ -447,9 +450,10 @@ out = os.path.join(ROOT, "video", "public", "audio", (f"bunker{EP}_mix.wav" if i
 graph = (
     "[1]equalizer=f=350:t=o:w=1:g=-6,loudnorm=I=-24:TP=-4:LRA=11[m0];"
     "[2]loudnorm=I=-20:TP=-3:LRA=15[f0];"
-    "[0]asplit=2[v0][vk];"
+    "[0]asplit=3[v0][vk][vf];"
     "[m0][vk]sidechaincompress=threshold=0.02:ratio=4:attack=20:release=350:makeup=1[md];"
-    "[v0][md][f0]amix=inputs=3:normalize=0:duration=first[mx]"
+    + ("[f0][vf]sidechaincompress=threshold=0.03:ratio=3:attack=8:release=160:makeup=1[fd];" if EP in ("db-4", "podval-3b") else "[vf]anullsink;[f0]anull[fd];") +  # эффекты уступают голосу
+    "[v0][md][fd]amix=inputs=3:normalize=0:duration=first[mx]"
 )
 pre = f"{tmp}/premix.wav"
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{tmp}/voice_ep.wav", "-i", f"{tmp}/music.wav", "-i", f"{tmp}/fx.wav",

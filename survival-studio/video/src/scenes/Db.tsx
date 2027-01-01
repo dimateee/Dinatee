@@ -200,7 +200,7 @@ export const Creature: React.FC<{
 
 /* ---------- Библиотека v2: свет свечи, пыль, туман, слои глубины ---------- */
 export const CANDLE = { x: 540, y: 1380 };
-export const Library: React.FC<{ frame: number; candle?: number; children?: React.ReactNode; shadows?: React.ReactNode }> = ({ frame, candle = 1, children, shadows }) => {
+export const Library: React.FC<{ frame: number; candle?: number; sign?: boolean; children?: React.ReactNode; shadows?: React.ReactNode }> = ({ frame, candle = 1, sign = true, children, shadows }) => {
   const fl = 0.85 + 0.1 * Math.sin(frame / 3) + 0.05 * Math.sin(frame * 1.3);
   const spines = ["#2A3242", "#3A2A26", "#2A3A2E", "#3A3428", "#2E2A3A", "#40302A"];
   return (
@@ -236,11 +236,11 @@ export const Library: React.FC<{ frame: number; candle?: number; children?: Reac
         </g>
       ))}
       {/* табличка «ТИШИНА» */}
-      <g transform="translate(540 600)">
+      <g opacity={sign ? 1 : 0}><g transform="translate(540 600)">
         <rect x={-156} y={-50} width={312} height={100} rx={8} fill="#2B2620" stroke="#5A4E3A" strokeWidth={5} />
         <text x={0} y={18} textAnchor="middle" fontFamily="Inter Display" fontWeight={900} fontSize={54} fill="#BFB39A">ТИШИНА</text>
         <line x1={-156} y1={-50} x2={-120} y2={-140} stroke="#3A3026" strokeWidth={4} /><line x1={156} y1={-50} x2={120} y2={-140} stroke="#3A3026" strokeWidth={4} />
-      </g>
+      </g></g>
       {/* тени героев на стеллажах — пляшут от свечи */}
       {shadows && <g filter="url(#dbShadow)" opacity={0.7 * candle} transform={`translate(0 ${-30 + 8 * Math.sin(frame / 3)}) translate(540 1450) scale(${1.35 + 0.04 * Math.sin(frame / 2.7)} 1.45) skewX(${3 * Math.sin(frame / 4)}) translate(-540 -1450)`}>{shadows}</g>}
       {/* пол, дорожка */}
