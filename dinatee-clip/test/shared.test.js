@@ -54,3 +54,7 @@ test("залипалки: одинаковый seed даёт одинакову�
   for (const type of Object.keys(HYPNO_TYPES)) { const cfg = { ...randomHypno(9), type, params: {} }; assert.equal(log(cfg), log(cfg)); }
   for (let i = 0; i < 40; i++) log(randomHypno(i));
 });
+test("надпись без ИИ: законченная фраза у кульминации, а не обрывок", async () => {
+  const { phrase } = await import("../shared/moments.js"), say = (t, s) => t.split(" ").map((x, i) => ({ t: x, s: s + i * 0.3, e: s + i * 0.3 + 0.25 })), words = [...say("одним из.", 0), ...say("сейчас я открою эту дверь.", 2), ...say("там вся команда ест пиццу!", 9), ...say("стоп стоп стоп стоп!", 11)];
+  assert.equal(phrase({ start: 0, end: 15, peak: 10, words }), "Там вся команда ест пиццу!"); assert.equal(phrase({ start: 0, end: 15, peak: 3, words: words.slice(0, 7) }), "Сейчас я открою эту дверь"); assert.equal(phrase({ start: 0, end: 5, peak: 3, words: [] }), "");
+});

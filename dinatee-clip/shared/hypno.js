@@ -322,3 +322,6 @@ export function createHypno(cfg) {
     },
   };
 }
+
+// Залипалка по настройке пресета: новая, случайная из своих или конкретная
+export function chooseHypno(preset, own, seed) { const p = preset.hypno.pick; if (p === "random" || !own.length) return randomHypno(seed); if (p === "saved") return own[Math.floor(rng(seed)() * own.length)]; return own.find((h) => h.id === +p) || randomHypno(seed); }

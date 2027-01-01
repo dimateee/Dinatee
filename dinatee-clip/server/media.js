@@ -1,6 +1,7 @@
 // Обёртки над ffmpeg
 import { spawn } from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { STEP } from "../shared/moments.js";
 
 // Сигнал остановки текущей задачи доходит до всех программ и запросов внутри неё
 export const task = new AsyncLocalStorage();
@@ -29,7 +30,6 @@ export async function probe(file) {
 export const frame = (file, t, out, w = 960) => ff(["-ss", String(Math.max(0, t)), "-i", file, "-frames:v", "1", "-vf", `scale=${w}:-2`, "-q:v", "4", out]);
 
 // Громкость по шагам 0,5 с, в децибелах
-export const STEP = 0.5;
 export async function loudness(file) {
   const rate = 8000, n = rate * STEP, res = []; let sum = 0, k = 0, odd = null;
   await new Promise((ok, fail) => {

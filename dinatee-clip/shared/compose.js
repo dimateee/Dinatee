@@ -32,6 +32,9 @@ export function dodge(r, cam, sw, sh) {
   const x = (a + b) / 2 < r.x + r.w / 2 ? Math.ceil(b) : Math.floor(a - r.w); return Math.abs(x - r.x) <= r.w * 0.22 && x >= 0 && x + r.w <= sw ? { ...r, x } : r;
 }
 
+// Что где в кадре: отмеченное вручную важнее того, что сервис нашёл сам
+export const viewOf = (ch, auto) => (ch && !ch.cam && auto ? { ...ch, cam: auto.cam, focus: auto.focus && !(ch.game && !auto.cam) ? auto.focus : null } : ch);
+
 /* ---------- Таймлайн ---------- */
 // Переводит отрезок записи в последовательность кусков готового клипа:
 // хук (кадр из кульминации в начале), основная часть, баннер-пауза, ускорение.

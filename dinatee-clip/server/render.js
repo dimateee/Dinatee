@@ -4,9 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCanvas, GlobalFonts, loadImage } from "@napi-rs/canvas";
-import { createComposer, coverCrop, dodge } from "../shared/compose.js";
+import { createComposer, coverCrop, dodge, viewOf } from "../shared/compose.js";
 import { DEFAULT_PRESET, FONTS, FPS, H, TEMPLATES, W, merge } from "../shared/preset.js";
-import { randomHypno, rng } from "../shared/hypno.js";
+import { chooseHypno } from "../shared/hypno.js";
 import { drawCam, drawGame } from "../shared/scene.js";
 import { Files, Hypnos, Offers, Presets } from "./db.js";
 import { at } from "./config.js";
@@ -21,7 +21,7 @@ export const fileOf = (id) => { const f = id && Files.get(id); return f ? at("fi
 export const presetOf = (id) => { const t = TEMPLATES.find((t) => t.id === id); if (t) return t; const p = Presets.get(id); return p ? merge(DEFAULT_PRESET, p) : TEMPLATES[0]; };
 // Баннер активного рекламодателя важнее баннера из пресета
 export function withOffer(preset, channelId) { const o = Offers.list((o) => o.active && o.banner && (o.channels || []).includes(channelId)).at(-1); return o ? { preset: merge(preset, { banner: { ...preset.banner, on: true, file: o.banner } }), offerId: o.id } : { preset, offerId: null }; }
-export function pickHypno(preset, seed) { const p = preset.hypno.pick, own = Hypnos.list(); if (p === "random" || !own.length) return randomHypno(seed); if (p === "saved") return own[Math.floor(rng(seed)() * own.length)]; return own.find((h) => h.id === +p) || randomHypno(seed); }
+export const pickHypno = (preset, seed) => chooseHypno(preset, Hypnos.list(), seed);
 
 // Небольшой кусок записи вокруг момента: клип можно перемонтировать и после удаления исходника
 export const PAD = 5;
@@ -56,8 +56,7 @@ export function buildGraph({ tl, L, preset, info, channel, zoomExpr, extra }) {
   return f.join(";");
 }
 
-// Что где в кадре: отмеченное вручную важнее того, что сервис нашёл сам
-export const viewOf = (ch, auto) => (ch && !ch.cam && auto ? { ...ch, cam: auto.cam, focus: auto.focus && !(ch.game && !auto.cam) ? auto.focus : null } : ch);
+export { viewOf };
 
 export async function render({ raw, clip, channel, preset, hypno, out, voiceFile, onProgress = () => {}, quality = "veryfast" }) {
   fontsReady(); const info = await probe(raw), game = preset.layout.mode === "auto" ? await hasGame(raw, clip.start, clip.end - clip.start, channel?.cam) : false;
