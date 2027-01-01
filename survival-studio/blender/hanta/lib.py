@@ -251,7 +251,7 @@ def face(av, **shapes):
     """face(av, AK_25_JawOpen=[(1,0),(10,.6)])"""
     kb = av['mesh'].data.shape_keys
     for k, keys in shapes.items():
-        b = kb.key_blocks.get(k) or next(x for x in kb.key_blocks if x.name.startswith(k)); b.slider_max = 1.5
+        b = kb.key_blocks.get(k) or next(x for x in kb.key_blocks if x.name.startswith(k)); b.slider_max = 3
         if not isinstance(keys, (list, tuple)): b.value = keys; continue
         for f, v in keys: b.value = v; b.keyframe_insert('value', frame=f)
 def blink(av, frames):
