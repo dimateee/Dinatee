@@ -1,0 +1,8 @@
+# Сборка сайта Dinatee Clip на Netlify прямо из GitHub: сайт плюс посредник для Twitch, Kick и соцсетей
+[build]
+  base = "dinatee-clip"
+  command = "npm run build:netlify"
+  publish = "dist-netlify"
+
+[build.environment]
+  NODE_VERSION = "22"

@@ -3,25 +3,14 @@ import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { at, cfg } from "./config.js";
 import { run, running } from "./media.js";
+import { VIEWER } from "../shared/links.js";
+export { VIEWER, parseChannel } from "../shared/links.js";
 
 // YouTube просит решить JS-задачу, yt-dlp делает это через уже установленный Node
 const YT = ["--js-runtimes", `node:${process.execPath}`, "--no-warnings", "--no-playlist", "--socket-timeout", "30", ...(fs.existsSync(at("cookies.txt")) ? ["--cookies", at("cookies.txt")] : [])];
-// Разбираем ссылку или ник. Ник без адреса считаем каналом Twitch
-export function parseChannel(input) {
-  let s = String(input || "").trim(); if (/^@?[\w-]{2,40}$/.test(s)) s = "https://www.twitch.tv/" + s.replace(/^@/, ""); if (!/^https?:\/\//i.test(s)) s = "https://" + s;
-  let u; try { u = new URL(s); } catch { throw new Error("Не похоже на ссылку"); } const h = u.hostname.replace(/^(www|m)\./, ""), p = u.pathname.split("/").filter(Boolean);
-  if (h === "twitch.tv" && p[0] === "videos" && p[1]) return { kind: "video", platform: "twitch", url: `https://www.twitch.tv/videos/${p[1]}` };
-  if ((h === "clips.twitch.tv" && p[0]) || (h === "twitch.tv" && p[1] === "clip" && p[2])) return { kind: "video", platform: "twitch", url: u.href.split("?")[0] };
-  if (h === "twitch.tv" && p[0]) return { kind: "channel", platform: "twitch", name: p[0], live: `https://www.twitch.tv/${p[0]}`, vods: `https://www.twitch.tv/${p[0]}/videos?filter=archives&sort=time` };
-  if (h === "kick.com" && p[1] === "videos" && p[2]) return { kind: "video", platform: "kick", url: u.href }; if (h === "kick.com" && p[0]) return { kind: "channel", platform: "kick", name: p[0], live: `https://kick.com/${p[0]}`, vods: null };
-  if (h === "youtu.be" || (h === "youtube.com" && ["watch", "live", "shorts"].includes(p[0]) && (u.searchParams.get("v") || p[1]))) return { kind: "video", platform: "youtube", url: u.href };
-  if (h === "youtube.com" && p[0]) { const b = p[0].startsWith("@") ? p[0] : ["channel", "c", "user"].includes(p[0]) && p[1] ? `${p[0]}/${p[1]}` : null; if (b) return { kind: "channel", platform: "youtube", name: b.replace(/^.*[/@]/, ""), live: `https://www.youtube.com/${b}/live`, vods: `https://www.youtube.com/${b}/streams`, more: `https://www.youtube.com/${b}/videos` }; }
-  if (!h.includes(".")) throw new Error("Не похоже на ссылку"); return { kind: "video", platform: "link", url: u.href };
-}
 const json = async (args, ms = 60000) => JSON.parse((await run("yt-dlp", [...YT, "-J", ...args], { collect: true, signal: AbortSignal.timeout(ms) })).toString());
 const grabber = (n) => async (u, kind) => { const j = await json(["--yes-playlist", "--flat-playlist", "--playlist-end", String(n), "--", u]); return (j.entries || []).filter((e) => e && e.live_status !== "is_live" && e.live_status !== "is_upcoming").map((e) => ({ url: e.url?.startsWith("http") ? e.url : e.webpage_url || e.url, title: e.title || "Запись", duration: e.duration || null, kind })); };
 // Многие стримеры закрывают прошлые эфиры на Twitch. Тогда берём хайлайты, а если и их нет, лучшие клипы зрителей за месяц
-export const VIEWER = "Клип зрителей";
 export async function extras(ch, grab = grabber(20), both = false) { const out = []; if (ch.platform !== "twitch") return []; for (const [q, kind] of [["videos?filter=highlights&sort=time", "Хайлайт"], ["clips?filter=clips&range=30d", VIEWER]]) { const l = await grab(`${ch.live}/${q}`, kind).catch(() => []); out.push(...l); if (out.length && !both) break; } return out; }
 export async function vods(ch, n = 20) {
   if (ch.platform === "kick") { const r = await fetch(`https://kick.com/api/v2/channels/${encodeURIComponent(ch.name)}/videos`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20000) }).catch(() => null); if (!r?.ok) throw new Error("Kick не отдал список записей. Вставь ссылку на конкретную запись"); return (await r.json()).slice(0, n).map((v) => ({ url: `https://kick.com/${ch.name}/videos/${v.video?.uuid || v.uuid}`, title: v.session_title || "Запись", duration: (v.duration || 0) / 1000 })); }

@@ -67,7 +67,7 @@ export const PROVIDERS = {
 export const SPEECH = [["small", "Быстрая: 0,5 ГБ на диске"], ["large-v3-turbo", "Точная: 1,6 ГБ на диске, нужно 8 ГБ памяти"]];
 // То же для версии, которая работает в браузере
 export const SPEECH_WEB = [["small", "Точная: до 0,6 ГБ, скачается один раз"], ["base", "Быстрая: до 0,2 ГБ, чаще ошибается"]];
-export const LANGS = [["ru", "Русский"], ["uk", "Украинский"], ["kk", "Казахский"], ["en", "Английский"], ["de", "Немецкий"], ["es", "Испанский"], ["tr", "Турецкий"]];
+export const LANGS = [["ru", "Русский"], ["uk", "Украинский"], ["kk", "Казахский"], ["en", "Английский"], ["de", "Немецкий"], ["es", "Испанский"], ["tr", "Турецкий"], ["fr", "Французский"], ["pt", "Португальский"], ["pl", "Польский"], ["it", "Итальянский"]];
 export const OPENAI_BASES = [
   ["OpenAI", "https://api.openai.com/v1"], ["OpenRouter", "https://openrouter.ai/api/v1"], ["DeepSeek", "https://api.deepseek.com/v1"],
   ["Groq", "https://api.groq.com/openai/v1"], ["Mistral", "https://api.mistral.ai/v1"], ["Ollama на этом сервере", "http://localhost:11434/v1"], ["LM Studio на этом сервере", "http://localhost:1234/v1"],

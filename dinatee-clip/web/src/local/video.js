@@ -11,16 +11,18 @@ const RATE = 48000, chan = new MessageChannel(), wait = []; chan.port1.onmessage
 const breathe = () => new Promise((r) => { wait.push(r); chan.port2.postMessage(0); });
 export const able = () => "VideoDecoder" in window && "VideoEncoder" in window && "AudioDecoder" in window && "OffscreenCanvas" in window;
 
-export async function open(blob) {
+// soundOnly: кусок записи, где картинки нет или она не нужна
+export async function open(blob, soundOnly) {
   const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS }); if (!(await input.canRead())) throw new Error("Этот файл не читается. Подойдут mp4, mov, mkv, webm и ts");
-  const v = await input.getPrimaryVideoTrack(), a = await input.getPrimaryAudioTrack(); if (!v) throw new Error("В файле нет видео");
+  const v = await input.getPrimaryVideoTrack(), a = await input.getPrimaryAudioTrack(); if (soundOnly) return { input, a: a && (await a.canDecode()) ? a : null, t0: a ? await a.getFirstTimestamp() : 0, close: () => input.dispose() }; if (!v) throw new Error("В файле нет видео");
   if (!(await v.canDecode())) { const c = { hevc: "HEVC (H.265)", av1: "AV1", prores: "ProRes" }[await v.getCodec()] || "неизвестном"; throw new Error(`Видео в формате ${c}, этот браузер его не читает. Попробуй другой браузер или пересохрани видео в mp4 (H.264)`); };
   const hear = a && (await a.canDecode()), t0 = await input.getFirstTimestamp();
   return { input, v, a: hear ? a : null, mute: !!a && !hear, t0, w: await v.getDisplayWidth(), h: await v.getDisplayHeight(), duration: (await input.computeDuration()) - t0, close: () => input.dispose() };
 }
 /* ---------- Звук ---------- */
-export async function loudness(src, step, signal) {
-  const m = meter(STEP); let k = 0; for await (const { buffer, timestamp } of new AudioBufferSink(src.a).buffers()) { m.add(Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i)), buffer.sampleRate, timestamp - src.t0); if (++k % 400 === 0) { signal?.throwIfAborted(); step?.((timestamp - src.t0) / src.duration); await breathe(); } } return m.done();
+// list — куски записи со своим местом на общей шкале
+export async function loudness(list, total, step, signal) {
+  const m = meter(STEP); let k = 0; for (const { src, from = 0 } of list) for await (const { buffer, timestamp } of new AudioBufferSink(src.a).buffers()) { const t = from + timestamp - src.t0; m.add(Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i)), buffer.sampleRate, t); if (++k % 400 === 0) { signal?.throwIfAborted(); step?.(t / total); await breathe(); } } return m.done();
 }
 // Отрезок звука с нужной частотой: [левый, правый] или один канал
 export async function pcm(src, a, b, rate = RATE, channels = 2) {

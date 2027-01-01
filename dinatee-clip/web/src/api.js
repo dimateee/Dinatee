@@ -17,5 +17,5 @@ export function upload(path, file, onProgress = () => {}) {
   if (LOCAL) return local("POST", path, file); const f = new FormData(); f.append("file", file); if (DEMO) return demoApi("POST", path, f);
   return new Promise((ok, no) => { const x = new XMLHttpRequest(); x.open("POST", "/api" + path); x.setRequestHeader("x-app", "1"); x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total); x.onerror = () => no(new Error("Загрузка прервалась")); x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} x.status < 300 ? ok(j) : no(new Error(j.error || `Ошибка ${x.status}`)); }; x.send(f); });
 }
-const inPage = { clip: (c) => urlOf("clip-" + c.id), thumb: (c) => urlOf("pic-" + c.id), file: (f) => urlOf("file-" + f.id), frame: () => urlOf("frame-1"), test: () => urlOf("test") };
+const inPage = { clip: (c) => urlOf("clip-" + c.id), thumb: (c) => urlOf("pic-" + c.id), file: (f) => urlOf("file-" + f.id), frame: (ch) => urlOf("frame-" + ch.id), test: () => urlOf("test") };
 export const media = LOCAL ? inPage : { clip: (c) => `/media/clip/${c.id}.mp4?v=${c.rendered || 0}`, thumb: (c) => `/media/clip/${c.id}.jpg?v=${c.rendered || 0}`, file: (f) => (DEMO ? f.data : `/media/file/${f.id}`), frame: (ch) => `/media/frame/${ch.id}?v=${ch.frameAt || 0}`, test: (j) => `/media/test.mp4?${j.id}` };
