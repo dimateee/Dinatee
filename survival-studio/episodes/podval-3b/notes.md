@@ -2,7 +2,7 @@
 
 Улика: баба Зина слышит, что наверху кто-то ходит. Разгадка: сосед из 19-й квартиры со сломанной ногой. Смешная деталь: сахар бабы Зины.
 Новые кадры: `video/src/scenes/Stair.tsx` (пролёт снизу вверх, подъезд в разрезе, экипировка, квартира, сосед). Капюшон — внутри рига `Hero.tsx` (`hoodUp`, `respirator`, `cuffs`).
-Голос: черновой Adam, atempo 1.07. Звук: `tools/mix_bunker.py podval-3b`.
+Голос: Ivan (озвучка владельца, `voice/raw_ivan.mp3`), без ускорения → 80,8 с. Черновой Adam — `voice/raw_adam.mp3`. Звук: `tools/mix_bunker.py podval-3b`.
 
 ## Факты и источники
 - Три защиты: время, расстояние, экран. Меньше времени — меньше доза: https://www.epa.gov/radiation/protecting-yourself-radiation
