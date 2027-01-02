@@ -16,7 +16,7 @@ import { ask, first, options, team, test as testAI } from "./ai.js";
 import { rewrite } from "../shared/post.js";
 import { probe, running } from "./media.js";
 import { moving } from "./assets.js";
-import { DEFAULT_CHANNEL, DEFAULT_PRESET, PROVIDERS, ROLES, TEMPLATES, merge } from "../shared/preset.js";
+import { DEFAULT_CHANNEL, DEFAULT_PRESET, LANGS, PROVIDERS, ROLES, TEMPLATES, merge } from "../shared/preset.js";
 
 const app = express(), here = path.dirname(fileURLToPath(import.meta.url)), dist = path.join(here, "../dist");
 app.disable("x-powered-by"); app.set("trust proxy", 1); app.use(express.json({ limit: "2mb" }));
@@ -51,7 +51,7 @@ app.post("/api/channels", (q, r) => {
   const box = Channels.list((x) => x.platform === "link")[0] || Channels.add({ ...DEFAULT_CHANNEL, platform: "link", name: "Отдельные видео", mode: "vod" }); processRecording(box, { url: c.url, title: c.url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 80) }); r.json(box);
 });
 const rect = (b) => { if (!b) return null; const n = (v, d) => (Number.isFinite(+v) ? Math.min(1, Math.max(0, +v)) : d), x = n(b.x, 0), y = n(b.y, 0); return { x, y, w: Math.max(0.02, Math.min(n(b.w, 1), 1 - x)), h: Math.max(0.02, Math.min(n(b.h, 1), 1 - y)) }; };
-app.patch("/api/channels/:id", (q, r) => { const c = must(Channels.get(q.params.id)), b = pick(q.body, ["mode", "allVods", "presetId", "limit", "strict", "minScore", "lengths", "accounts", "fullText"]); for (const k of ["cam", "game"]) if (k in q.body) b[k] = rect(q.body[k]); if (Array.isArray(q.body.blur)) b.blur = q.body.blur.slice(0, 8).map(rect).filter(Boolean); if (b.mode !== undefined && b.mode !== "live") stopLive(c.id);
+app.patch("/api/channels/:id", (q, r) => { const c = must(Channels.get(q.params.id)), b = pick(q.body, ["mode", "allVods", "presetId", "limit", "strict", "minScore", "lengths", "accounts", "fullText", "lang"]); for (const k of ["cam", "game"]) if (k in q.body) b[k] = rect(q.body[k]); if (Array.isArray(q.body.blur)) b.blur = q.body.blur.slice(0, 8).map(rect).filter(Boolean); if (b.lang && !LANGS.some(([k]) => k === b.lang)) throw bad("Такого языка нет в списке"); if (b.mode !== undefined && b.mode !== "live") stopLive(c.id);
   if (b.accounts) for (const a of Accounts.list()) { const has = (a.channels || []).includes(c.id), want = b.accounts.includes(a.id); if (has !== want) Accounts.set(a.id, { channels: want ? [...(a.channels || []), c.id] : a.channels.filter((x) => x !== c.id) }); } delete b.accounts; r.json(Channels.set(c.id, b)); });
 app.delete("/api/channels/:id", (q, r) => { const c = must(Channels.get(q.params.id)); stopLive(c.id); Clips.list((x) => x.channelId === c.id).forEach((x) => removeClip(x.id)); Recordings.list((x) => x.channelId === c.id).forEach((x) => { if (x.file) fs.rmSync(at("rec", x.file), { force: true }); Recordings.del(x.id); }); Accounts.list().forEach((a) => Accounts.set(a.id, { channels: (a.channels || []).filter((x) => x !== c.id) })); Channels.del(c.id); r.json({ ok: true }); });
 app.get("/api/channels/:id/vods", async (q, r) => r.json(await vods(must(Channels.get(q.params.id)))));

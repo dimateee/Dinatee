@@ -13,13 +13,14 @@ export const FONTS = [
 export const CHROMA = { on: false, color: "#00ff00", tol: 0.3, soft: 0.1, spill: true };
 export const DEFAULT_PRESET = {
   name: "Стандарт",
+  // auto у надписей: сами уходят от лица, пока их не передвинули руками. fx.tight: вырезать тихие паузы
   // camBox и lowBox — свои места вебки и нижней части {x, y, w, h}. Пока их нет, кадр делит граница split
   layout: { mode: "auto", split: 0.45, camZoom: 1, camBox: null, lowBox: null },
   hypno: { on: true, pick: "random", sound: false, volume: 0.25 },
-  title: { on: true, font: "Montserrat Black", size: 62, color: "#ffffff", accent: "#39e07a", box: false, boxColor: "#0b0b0d", x: 540, y: 150, upper: true, seconds: 0 },
-  subs: { on: true, font: "Montserrat Italic", size: 66, color: "#ffffff", accent: "#39e07a", box: true, boxColor: "#123322", x: 540, y: 900, upper: false, words: 3 },
+  title: { on: true, font: "Montserrat Black", size: 62, color: "#ffffff", accent: "#39e07a", box: false, boxColor: "#0b0b0d", x: 540, y: 150, upper: true, seconds: 0, auto: true },
+  subs: { on: true, font: "Montserrat Italic", size: 66, color: "#ffffff", accent: "#39e07a", box: true, boxColor: "#123322", x: 540, y: 900, upper: false, words: 3, auto: true },
   hook: { on: false, seconds: 2 },
-  fx: { zoom: "slow", mirror: false, speed: 1, brightness: 0, contrast: 1, saturation: 1.08, hue: 0, vignette: true, grain: false, flash: true },
+  fx: { zoom: "slow", mirror: false, speed: 1, brightness: 0, contrast: 1, saturation: 1.08, hue: 0, vignette: true, grain: false, flash: true, tight: true },
   particles: { on: false, type: "snow", density: 40 },
   vary: { on: false, power: 0.5, mirror: false }, // небольшие отличия у каждого клипа
   banner: { on: false, file: null, x: 340, y: 620, w: 400, opacity: 1, chroma: CHROMA },
@@ -66,8 +67,8 @@ export const PLATFORMS = { tiktok: "TikTok", youtube: "YouTube", instagram: "Ins
 // Шаги конвейера, на которые можно поставить свои ИИ
 export const ROLES = {
   stt: { name: "Слух", does: "Превращает речь в текст с таймкодами", many: false, without: "Без него моменты ищутся только по громкости, субтитров нет" },
-  finder: { name: "Охотник", does: "Читает расшифровку и находит моменты для клипов", many: true, without: "Без него берутся самые громкие места" },
-  judge: { name: "Судья", does: "Ставит клипу балл от 0 до 100", many: true, without: "Без него балл считается по громкости и темпу речи" },
+  finder: { name: "Охотник", does: "Читает расшифровку и находит моменты для клипов", many: true, without: "Без него сервис сам берёт законченные мысли: вопросы, споры, истории, эмоции" },
+  judge: { name: "Судья", does: "Ставит клипу балл от 0 до 100", many: true, without: "Без него балл считается по началу, концу и живости речи" },
   titler: { name: "Заголовки", does: "Придумывает надпись на клипе", many: false, without: "Без него надписью станет фраза из клипа" },
   caption: { name: "Описание", does: "Пишет подпись и хэштеги к посту", many: false, without: "Без него текст и хэштеги собираются сами: по словам из клипа, игре и каналу" },
   voice: { name: "Голос", does: "Озвучивает заголовок в начале клипа", many: false, without: "Без него клип идёт с исходным звуком" },
@@ -79,10 +80,10 @@ export const PROVIDERS = {
   elevenlabs: { name: "ElevenLabs", roles: ["stt", "voice"], key: true },
   webhook: { name: "Мой ИИ по ссылке", roles: ["stt", "finder", "judge", "titler", "caption", "voice"], url: true, key: true },
 };
-// Модели встроенного слуха: чем больше, тем точнее и медленнее
-export const SPEECH = [["small", "Быстрая: 0,5 ГБ на диске"], ["large-v3-turbo", "Точная: 1,6 ГБ на диске, нужно 8 ГБ памяти"]];
+// Русскую и английскую речь всегда слушает GigaAM: она и точнее, и быстрее. Выбор ниже касается остальных языков
+export const SPEECH = [["small", "Быстрая: ещё 0,5 ГБ на диске"], ["large-v3-turbo", "Точная: ещё 1,6 ГБ на диске, нужно 8 ГБ памяти"]];
 // То же для версии, которая работает в браузере
-export const SPEECH_WEB = [["small", "Точная: до 0,6 ГБ, скачается один раз"], ["base", "Быстрая: до 0,2 ГБ, чаще ошибается"]];
+export const SPEECH_WEB = [["small", "Точная: ещё до 0,6 ГБ, скачается один раз"], ["base", "Быстрая: ещё до 0,2 ГБ, чаще ошибается"]];
 export const LANGS = [["ru", "Русский"], ["uk", "Украинский"], ["kk", "Казахский"], ["en", "Английский"], ["de", "Немецкий"], ["es", "Испанский"], ["tr", "Турецкий"], ["fr", "Французский"], ["pt", "Португальский"], ["pl", "Польский"], ["it", "Итальянский"]];
 export const OPENAI_BASES = [
   ["OpenAI", "https://api.openai.com/v1"], ["OpenRouter", "https://openrouter.ai/api/v1"], ["DeepSeek", "https://api.deepseek.com/v1"],

@@ -86,7 +86,7 @@ export async function transcribe(ai, blob, name) {
   return toWords(j);
 }
 export function toWords(j) {
-  let w = (j.words || []).filter((x) => !x.type || x.type === "word").map((x) => ({ t: String(x.text ?? x.word ?? x.t ?? "").trim(), s: +(x.start ?? x.s), e: +(x.end ?? x.e) }));
+  let w = (j.words || []).filter((x) => !x.type || x.type === "word").map((x) => ({ t: String(x.text ?? x.word ?? x.t ?? "").trim(), s: +(x.start ?? x.s), e: +(x.end ?? x.e), ...(x.p !== undefined ? { p: +x.p } : {}) }));
   // Если сервис вернул только фразы, раскладываем слова внутри фразы по длине
   if (!w.length) for (const g of j.segments || []) { const p = String(g.text || "").trim().split(/\s+/).filter(Boolean), n = p.join("").length || 1; let s = +g.start; for (const t of p) { const d = ((g.end - g.start) * t.length) / n; w.push({ t, s, e: s + d }); s += d; } }
   // «что» и «-то» распознаются отдельно, на экране это одно слово

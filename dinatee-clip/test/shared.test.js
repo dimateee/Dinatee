@@ -56,12 +56,12 @@ test("залипалки: одинаковый seed даёт одинакову�
 });
 test("надпись без ИИ: законченная фраза у кульминации, а не обрывок", async () => {
   const { phrase } = await import("../shared/moments.js"), say = (t, s) => t.split(" ").map((x, i) => ({ t: x, s: s + i * 0.3, e: s + i * 0.3 + 0.25 })), words = [...say("одним из.", 0), ...say("сейчас я открою эту дверь.", 2), ...say("там вся команда ест пиццу!", 9), ...say("стоп стоп стоп стоп!", 11)];
-  assert.equal(phrase({ start: 0, end: 15, peak: 10, words }), "Там вся команда ест пиццу!"); assert.equal(phrase({ start: 0, end: 15, peak: 3, words: words.slice(0, 7) }), "Сейчас я открою эту дверь"); assert.equal(phrase({ start: 0, end: 5, peak: 3, words: [] }), "");
+  assert.equal(phrase({ start: 0, end: 15, peak: 10, words }), "Вся команда ест пиццу!"); assert.equal(phrase({ start: 0, end: 15, peak: 3, words: words.slice(0, 7) }), "Сейчас я открою эту дверь"); assert.equal(phrase({ start: 0, end: 5, peak: 3, words: [] }), "");
 });
 test("надпись без ИИ: хвост чужой фразы не берём, длинную режем по смыслу", async () => {
   const { phrase } = await import("../shared/moments.js"), { toWords } = await import("../shared/ai.js"), say = (t, s) => t.split(" ").map((x, i) => ({ t: x, s: s + i * 0.3, e: s + i * 0.3 + 0.25 }));
-  assert.equal(phrase({ start: 0, end: 20, peak: 1, words: [...say("смешного.", 0), ...say("Так, пробуем.", 1), ...say("Прядки, друзья, пока у нас нет локации и мы её ищем по всему городу.", 3)] }), "Прядки, друзья, пока у нас нет локации".split(" ").slice(0, 7).join(" "));
-  assert.equal(phrase({ start: 0, end: 20, peak: 4, words: say("Я хочу коротко сказать о том, что я пропагандирую каждый день.", 1) }), "Я хочу коротко сказать о том");
+  assert.equal(phrase({ start: 0, end: 20, peak: 1, words: [...say("смешного.", 0), ...say("Так, пробуем.", 1), ...say("Прядки, друзья, пока у нас нет локации и мы её ищем по всему городу.", 3)] }), "", "незаконченный кусок не годится: лучше без надписи");
+  assert.equal(phrase({ start: 0, end: 20, peak: 4, words: say("Я хочу коротко сказать о том, что я пропагандирую каждый день.", 1) }), "Я пропагандирую каждый день", "обрывок перед «что» не годится");
   assert.deepEqual(toWords({ words: [{ word: "что", start: 1, end: 1.2 }, { word: "-то", start: 1.2, end: 1.3 }, { word: "вот", start: 1.4, end: 1.5 }, { word: "-", start: 1.5, end: 1.6 }] }).map((w) => [w.t, w.e]), [["что-то", 1.3], ["вот", 1.5], ["-", 1.6]]);
 });
 

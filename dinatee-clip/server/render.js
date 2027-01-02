@@ -12,6 +12,7 @@ import { Files, Hypnos, Offers, Presets } from "./db.js";
 import { at } from "./config.js";
 import { openAsset, wav } from "./assets.js";
 import { ff, hasGame, probe, running, withTask } from "./media.js";
+import { span } from "../shared/track.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 for (const f of FONTS) GlobalFonts.registerFromPath(path.join(here, "../assets/fonts", f.file), f.id);
@@ -28,8 +29,13 @@ export const pickHypno = (preset, seed) => chooseHypno(preset, Hypnos.list(), se
 export const PAD = 5;
 export async function cutRaw(file, m, out) { const from = Math.max(0, m.start - PAD); await ff(["-ss", String(from), "-t", String(m.end - from + PAD), "-i", file, "-map", "0:v:0", "-map", "0:a:0?", "-vf", `fps=${FPS},scale='min(1920,iw)':-2`, "-c:v", "libx264", "-preset", "superfast", "-crf", "17", "-g", "60", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", out]); return from; }
 
-const n3 = (x) => Number(x).toFixed(3);
-export function buildGraph({ tl, L, preset, info, channel, zoomExpr, extra }) {
+const n3 = (x) => Number(x).toFixed(3), EPS = 0.004;
+// Части пути камеры складываем по размеру куска и месту в кадре. При отражении зеркалим и место в источнике
+function lay(film, mirror) { const m = new Map(); for (const p of film) for (const d of p.draw) { const key = [d.to.x, d.to.y, d.to.w, d.to.h, d.w, d.h].join(); if (!m.has(key)) m.set(key, { to: d.to, w: d.w, h: d.h, parts: [] }); m.get(key).parts.push({ a: p.a, b: p.b, k: mirror ? d.k.map(([t, x, y]) => [t, 1 - x - d.w, y]) : d.k }); } const all = [...m.values()]; return all.filter((q) => q.to.h < H || q.to.w < W).concat(all.filter((q) => q.to.h >= H && q.to.w >= W)); }
+const when = (p) => `gte(t,${n3(p.a - EPS)})*lt(t,${n3(p.b - EPS)})`;
+// Сдвиг окна в точках как сумма отрезков: на каждом отрезке координата меняется равномерно
+function slide(parts, c, size) { const out = []; for (const p of parts) { if (p.k.length === 1) { out.push(`${when(p)}*${Math.round(p.k[0][c] * size)}`); continue; } for (let i = 1; i < p.k.length; i++) { const a = p.k[i - 1], b = p.k[i], from = i === 1 ? p.a : a[0], to = i === p.k.length - 1 ? p.b : b[0], x = a[c] * size, d = (b[c] - a[c]) * size; out.push(`${when({ a: from, b: to })}*(${x.toFixed(1)}${Math.abs(d) < 0.1 ? "" : `+${d.toFixed(1)}*(t-${n3(a[0])})/${n3(Math.max(0.001, b[0] - a[0]))}`})`); } } return out.join("+").replaceAll("+-", "-"); }
+export function buildGraph({ tl, L, film, preset, info, channel, zoomExpr, extra }) {
   const { w: sw, h: sh, audio } = info, f = [], S = tl.segs, V = [], overlayIn = S.length, silent = overlayIn + 1;
   S.forEach((s, i) => {
     f.push(`[${i}:v]fps=${FPS},setpts=PTS-STARTPTS${s.freeze ? `,tpad=stop_mode=clone:stop_duration=${n3(s.freeze)}` : ""},setsar=1[v${i}]`);
@@ -48,11 +54,21 @@ export function buildGraph({ tl, L, preset, info, channel, zoomExpr, extra }) {
   if (L.mode === "full") { const h = Math.min(H, 2 * Math.round((W * sh) / sw / 2)); f.push(`[${v}]split[f1][f2];${haze("f1")}[fb];[f2]${sh / sw > H / W ? crop(null, { w: W, h: H }) + "," : ""}${grow(W, h)}[ff];[bg][fb]overlay[b0];[b0][ff]overlay=(W-w)/2:(H-h)/2[base]`); last = "base"; }
   else {
     const c = L.cam, whole = L.mode === "crop", cam = whole ? (channel?.game && !channel?.cam ? channel.game : null) : channel?.cam, two = L.mode === "game", face = whole && channel?.cam ? null : channel?.focus; last = "bg";
-    const uses = ["c0", two && "g0", L.free && "h0"].filter(Boolean); if (uses.length > 1) f.push(`[${v}]split=${uses.length}${uses.map((x) => `[${x}]`).join("")}`); const from = uses.length > 1 ? "c0" : v;
+    const sets = film ? lay(film, fx.mirror) : [], uses = [...(film ? sets.map((_, i) => `t${i}`) : ["c0"]), two && "g0", L.free && "h0"].filter(Boolean); if (uses.length > 1) f.push(`[${v}]split=${uses.length}${uses.map((x) => `[${x}]`).join("")}`); const from = uses.length > 1 ? "c0" : v;
     if (L.free) { f.push(`${haze("h0")}[hz];[bg][hz]overlay[bh]`); last = "bh"; } // слои расставлены вручную: пустые места закрывает размытое видео
     if (two) { const b = L.bottom; f.push(`[g0]${crop(channel?.game, b, 1, null, channel?.game ? null : channel?.cam)},scale=${b.w}:${b.h}[game];[${last}][game]overlay=${b.x}:${b.y}[bg2]`); last = "bg2"; }
-    // Вебка ложится поверх игры. При наезде камеры она растёт, поэтому обрезаем её по своей рамке
-    f.push(`[${from}]${crop(cam, c, preset.layout.camZoom, face)},${grow(c.w, c.h)}[cam]`); if (zoomExpr && !whole) f.push(`color=black:s=${c.w}x${c.h}:r=${FPS}:d=${D}[cb];[cb][cam]overlay=(W-w)/2:(H-h)/2[cam2];[${last}][cam2]overlay=${c.x}:${c.y}[base]`); else f.push(`[${last}][cam]overlay=${c.x}+(${c.w}-w)/2:${c.y}+(${c.h}-h)/2[base]`); last = "base";
+    // Камера идёт за лицом: одинаковые по размеру куски собираем в один поток, его окно двигает выражение от времени
+    if (film) sets.forEach((q, i) => {
+      const src = uses.length > 1 ? `t${i}` : v, r = q.to, big = r.w >= W && r.h >= H, moves = q.parts.some((p) => p.k.length > 1) || new Set(q.parts.map((p) => p.k[0].slice(1).join())).size > 1; let cut;
+      if (moves) { const fw = 2 * Math.round(r.w / q.w / 2), fh = 2 * Math.round(r.h / q.h / 2); cut = `scale=${fw}:${fh}:flags=bicubic,crop=${r.w}:${r.h}:x='${slide(q.parts, 1, fw)}':y='${slide(q.parts, 2, fh)}'${zoomExpr ? `,${grow(r.w, r.h)}` : ""}`; }
+      else { const [, x, y] = q.parts[0].k[0], e = (n) => 2 * Math.floor(n / 2); cut = `crop=${e(q.w * sw)}:${e(q.h * sh)}:${Math.floor(x * sw)}:${Math.floor(y * sh)},${grow(r.w, r.h)}`; }
+      const all = sets.length === 1, on = all ? "" : `:enable='${q.parts.map((p) => when(p)).join("+")}'`, out = `s${i}`;
+      if (zoomExpr && !big) f.push(`[${src}]${cut}[z${i}];color=black:s=${r.w}x${r.h}:r=${FPS}:d=${D}[y${i}];[y${i}][z${i}]overlay=(W-w)/2:(H-h)/2[x${i}];[${last}][x${i}]overlay=${r.x}:${r.y}${on}[${out}]`); else f.push(`[${src}]${cut}[x${i}];[${last}][x${i}]overlay=${r.x}+(${r.w}-w)/2:${r.y}+(${r.h}-h)/2${on}[${out}]`); last = out;
+    });
+    else {
+      // Вебка ложится поверх игры. При наезде камеры она растёт, поэтому обрезаем её по своей рамке
+      f.push(`[${from}]${crop(cam, c, preset.layout.camZoom, face)},${grow(c.w, c.h)}[cam]`); if (zoomExpr && !whole) f.push(`color=black:s=${c.w}x${c.h}:r=${FPS}:d=${D}[cb];[cb][cam]overlay=(W-w)/2:(H-h)/2[cam2];[${last}][cam2]overlay=${c.x}:${c.y}[base]`); else f.push(`[${last}][cam]overlay=${c.x}+(${c.w}-w)/2:${c.y}+(${c.h}-h)/2[base]`); last = "base";
+    }
   }
   f.push(`[${last}][${overlayIn}:v]overlay=0:0:alpha=premultiplied:eof_action=repeat${fx.grain ? ",noise=alls=9:allf=t" : ""},trim=0:${D},format=yuv420p[vout]`);
   let a = `[ac]${tl.speed !== 1 ? `atempo=${tl.speed},` : ""}${audio ? "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000," : ""}`; const voice = extra.find((x) => x.kind === "voice"), music = extra.find((x) => x.kind === "music"), toy = extra.find((x) => x.kind === "toy");
@@ -65,19 +81,19 @@ export function buildGraph({ tl, L, preset, info, channel, zoomExpr, extra }) {
 export { viewOf };
 
 export async function render({ raw, clip, channel, preset, hypno, out, game: known, voiceFile, onProgress = () => {}, quality = "veryfast" }) {
-  fontsReady(); const info = await probe(raw), game = preset.layout.mode === "auto" ? known ?? await hasGame(raw, clip.start, clip.end - clip.start, channel?.cam) : false;
+  fontsReady(); const info = await probe(raw), game = preset.layout.mode === "auto" ? known ?? await hasGame(raw, ...span(channel, clip), channel?.cam) : false;
   const pic = async (x) => { const p = x.on && fileOf(x.file); return p && fs.existsSync(p) ? openAsset(p, x.chroma, x.w || undefined) : null; }, assets = { banner: await pic(preset.banner), pause: await pic(preset.pause) }, toyFile = `${out}.toy.wav`;
   try { return await assemble(); } finally { assets.banner?.close(); assets.pause?.close(); fs.rmSync(toyFile, { force: true }); }
   async function assemble() {
-  const comp = createComposer({ preset, clip: { ...clip, end: Math.min(clip.end, info.duration) }, hypno, hasGame: game, assets }), { tl, L } = comp, extra = [];
+  const comp = createComposer({ preset, clip: { ...clip, end: Math.min(clip.end, info.duration) }, hypno, hasGame: game, assets, view: channel, source: { w: info.w, h: info.h } }), { tl, L } = comp, extra = [];
   if (voiceFile && fs.existsSync(voiceFile)) { const d = Number((await ffDur(voiceFile)) || 2); extra.push({ kind: "voice", file: voiceFile, dur: d }); }
   const mus = preset.music.on && fileOf(preset.music.file); if (mus && fs.existsSync(mus)) extra.push({ kind: "music", file: mus });
   const toy = preset.hypno.sound && hypno && L.mode === "hypno" ? hypnoSound(hypno, tl.total) : null; if (toy) { fs.writeFileSync(toyFile, wav(toy, 44100)); extra.push({ kind: "toy", file: toyFile }); }
   const z = preset.fx.zoom, zoomExpr = z === "slow" ? `1+0.08*t/${n3(Math.max(1, tl.total))}` : z === "punch" ? `if(between(t,${n3(tl.peak)},${n3(tl.peak + 1.2)}),1.16,1)` : "";
-  const args = ["-hide_banner", "-v", "error", "-y"]; for (const s of tl.segs) args.push("-ss", n3(s.from), "-t", n3(s.to - s.from), "-i", raw);
+  const args = ["-hide_banner", "-v", "error", "-y"]; for (const s of tl.segs) args.push("-ss", n3(Math.max(0, s.from - EPS)), "-t", n3(s.to - s.from), "-i", raw);
   args.push("-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${W}x${H}`, "-r", String(FPS), "-i", "pipe:0"); if (!info.audio) args.push("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo");
   for (const x of extra) args.push(...(x.kind === "music" ? ["-stream_loop", "-1"] : []), "-i", x.file);
-  args.push("-filter_complex", buildGraph({ tl, L, preset, info, channel, zoomExpr, extra }), "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-preset", quality, "-crf", "20", "-maxrate", "12M", "-bufsize", "24M", "-r", String(FPS), "-c:a", "aac", "-b:a", "160k", "-t", n3(tl.total), "-movflags", "+faststart", out);
+  args.push("-filter_complex", buildGraph({ tl, L, film: comp.film, preset, info, channel, zoomExpr, extra }), "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-preset", quality, "-crf", "20", "-maxrate", "12M", "-bufsize", "24M", "-r", String(FPS), "-c:a", "aac", "-b:a", "160k", "-t", n3(tl.total), "-movflags", "+faststart", out);
 
   const p = spawn("ffmpeg", args, { stdio: ["pipe", "ignore", "pipe"], signal: withTask() }); running.add(p); let err = "", dead = false; p.stderr.on("data", (d) => (err = (err + d).slice(-3000))); p.stdin.on("error", () => (dead = true));
   const done = new Promise((ok, fail) => { p.on("error", fail); p.on("close", (c) => { dead = true; running.delete(p); c === 0 ? ok() : fail(new Error("Монтаж не удался: " + err.trim().split("\n").slice(-2).join(" ").slice(0, 400))); }); }); done.catch(() => {});

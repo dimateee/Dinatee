@@ -11,7 +11,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dcc-")), bin = path.join(dir,
 fs.writeFileSync(path.join(bin, "yt-dlp"), `#!${process.execPath}
 const fs = require("fs"), a = process.argv.slice(2), url = a.at(-1); fs.appendFileSync(${JSON.stringify(log)}, url + "\\n");
 const yt = (id, title) => ({ url: "https://www.youtube.com/watch?v=" + id, title, duration: 30 });
-if (a.includes("-J")) console.log(JSON.stringify(url.includes("/closed/clips") ? { entries: [1, 2, 3].map((n) => ({ url: "https://www.twitch.tv/closed/clip/c" + n, title: "Клип " + n, duration: 30 })) } : url.includes("twitch.tv") ? { entries: [], is_live: false } : url.includes("@locked/videos") ? { entries: [yt("denied", "Только для своих"), yt("open", "Открытое")] } : url.endsWith("/videos") ? { entries: [yt("new", "Свежее видео"), yt("old", "Старое видео")] } : url.endsWith("/streams") ? { entries: [yt("air", "Эфир"), yt("slow", "Долгий эфир")] } : { is_live: false }));
+if (a.includes("-J")) console.log(JSON.stringify(url.includes("/closed/clips") ? { entries: [1, 2, 3].map((n) => ({ url: "https://www.twitch.tv/closed/clip/c" + n, title: "Стример уронил торт, дубль " + n, duration: 30 })) } : url.includes("twitch.tv") ? { entries: [], is_live: false } : url.includes("@locked/videos") ? { entries: [yt("denied", "Только для своих"), yt("open", "Открытое")] } : url.endsWith("/videos") ? { entries: [yt("new", "Свежее видео"), yt("old", "Старое видео")] } : url.endsWith("/streams") ? { entries: [yt("air", "Эфир"), yt("slow", "Долгий эфир")] } : { is_live: false }));
 else if (url.endsWith("denied")) { console.error("ERROR: members only"); process.exit(1); }
 else if (url.endsWith("slow")) { fs.writeFileSync(a[a.indexOf("-o") + 1].replace("%(ext)s", "mkv.part"), "x"); setTimeout(() => {}, 60000); }
 else fs.copyFileSync(${JSON.stringify(vid)}, a[a.indexOf("-o") + 1].replace("%(ext)s", "mkv"));
@@ -39,5 +39,5 @@ test("ссылка на канал → его последнее видео → 
   await api("POST", "/channels", { url: "https://www.youtube.com/@locked" }); s = await until(idle); let last = s.jobs.at(-1); assert.equal(last.status, "done", last.error); assert.equal(last.title, "locked: Открытое"); assert.match(last.warnings[0], /Только для своих/);
 
   // Прошлые эфиры на Twitch закрыты: берём лучшие клипы зрителей, каждый становится отдельным клипом
-  const tw = await api("POST", "/channels", { url: "https://www.twitch.tv/closed" }); await api("PATCH", `/channels/${tw.id}`, { strict: "hard", limit: 2 }); s = await until((x) => idle(x) && x.clips.filter((c) => c.channelId === tw.id).length >= 2); assert.ok(s.clips.filter((c) => c.channelId === tw.id).every((c) => c.status === "ready" && /^Клип \d$/.test(c.title)));
+  const tw = await api("POST", "/channels", { url: "https://www.twitch.tv/closed" }); await api("PATCH", `/channels/${tw.id}`, { strict: "hard", limit: 2 }); s = await until((x) => idle(x) && x.clips.filter((c) => c.channelId === tw.id).length >= 2); assert.ok(s.clips.filter((c) => c.channelId === tw.id).every((c) => c.status === "ready" && /^Стример уронил торт, дубль \d$/.test(c.title)));
 });

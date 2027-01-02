@@ -2,20 +2,21 @@
 // Каналы, ролики, план, токены соцсетей и ключи ИИ лежат только в этом браузере
 import { first, ask, all, host, options, speak, team, test, toWords, transcribe } from "../../../shared/ai.js";
 import { listen, tg } from "../../../shared/bot.js";
-import { viewOf } from "../../../shared/compose.js";
+import { stale, viewOf } from "../../../shared/compose.js";
 import { chooseHypno } from "../../../shared/hypno.js";
 import { VIEWER, isViewerClip, parseChannel } from "../../../shared/links.js";
 import { findMoments } from "../../../shared/moments.js";
 import { buildPlan } from "../../../shared/plan.js";
 import { DEFAULT_CHANNEL, DEFAULT_PRESET, SPEECH_WEB, TEMPLATES, merge, unique } from "../../../shared/preset.js";
 import { social } from "../../../shared/social.js";
+import { corner, plan as route } from "../../../shared/track.js";
 import { userFont } from "../canvas.jsx";
 import { NO_YOUTUBE, check, clipFile, live, openLive, openVod, viewerClips, vods } from "./channel.js";
 import { findRelay, grab, relay, sleep, social as net } from "./net.js";
 import { blobOf, drop, openStore, put, saveState, urlOf } from "./store.js";
 import { describe, factsOf, rewrite } from "../../../shared/post.js";
 import { lengthOf, openTape, recordLive } from "./tape.js";
-import { PAD, able, cutRaw, loudness, open, openAsset, pack, pcm, picture, render, shots } from "./video.js";
+import { PAD, able, cutRaw, loudness, open, openAsset, pack, pcm, picture, render, scan, shots } from "./video.js";
 
 const COL = ["channels", "clips", "presets", "hypnos", "ais", "files", "accounts", "offers", "posts"], files = new Map(), stops = new Map(), LIVE = 20; // LIVE — часть эфира в минутах
 let S = null, boot = null, running = false, timer = 0;
@@ -55,7 +56,7 @@ const about = (rec, x) => { if (x.game) rec.game = x.game; if (x.by) rec.by = x.
 merged(host, {
   signal: (s) => (now ? AbortSignal.any([s, now]) : s), key: (ai) => ai.key || S.keys[ai.id] || "", list: () => S.ais, note: (id, last) => { const a = find("ais", id); if (a) a.last = last; save(); }, speech: SPEECH_WEB,
   claude: async (o) => new (await import("@anthropic-ai/sdk")).default({ ...o, dangerouslyAllowBrowser: true }),
-  hear: (audio, model, note) => (audio ? call("stt", { audio, model, lang }, note, [audio.buffer], now) : call("ready", { model }, note)),
+  hear: (audio, model, note) => (audio ? call("stt", { audio, model, lang }, note, [audio.buffer], now) : call("ready", { model, lang }, note)),
 });
 
 /* ---------- Откуда берётся видео ---------- */
@@ -100,13 +101,13 @@ const WORK = {
       const pic = await src.frame(Math.min(src.duration / 2, 600)).catch(() => null); if (pic) { await put("frame-" + ch.id, pic); ch.frameAt = Date.now(); }
       if (src.mute) warn("Звук этого видео браузер не читает, поэтому клипы без звука, а моменты взяты равномерно. Пересохрани видео в mp4 со звуком AAC"); else if (!src.sound) warn("В видео нет звука, поэтому моменты взяты равномерно");
       const hear = async (a, b, say) => { const wave = await src.wave(a, b); let packed; return first("stt", async (ai) => (ai.provider === "local" ? toWords(await host.hear(wave.slice(), ai.model, say)) : transcribe(ai, (packed ||= await pack(wave)), "sound.webm"))); };
-      // Клип зрителей уже отобран людьми: берём из него один лучший отрезок без порога
-      const base = { ...ch, about: rec }, rules = rec.viewer ? { ...base, strict: "custom", minScore: 0, limit: 1, title: rec.title.slice(0, 90) } : src.sound ? base : { ...base, strict: "custom", minScore: 0 };
-      const r = await findMoments({ duration: src.duration, audio: src.sound, loudness: () => src.loudness((p) => stage("Слушаю звук", 0.2 + p * 0.05), signal), hear, ai: { team, all, first, ask }, patience: { local: 120, cloud: 2400, spots: 1.4 } }, rules, { stage: (t, p) => stage(t, 0.25 + p * 0.25), warn }); signal.throwIfAborted();
+      // Клип зрителей уже отобран людьми: берём его целиком, без порога, только убираем обрывки фраз по краям
+      const base = { ...ch, about: rec }, rules = rec.viewer ? { ...base, strict: "custom", minScore: 0, limit: 1, keep: true, title: rec.title.slice(0, 90) } : src.sound ? base : { ...base, strict: "custom", minScore: 0 };
+      const r = await findMoments({ duration: src.duration, audio: src.sound, loudness: () => src.loudness((p) => stage("Слушаю звук", 0.2 + p * 0.05), signal), hear, ai: { team, all, first, ask }, patience: { local: 8 * 60e3 } }, rules, { stage: (t, p) => stage(t, 0.25 + p * 0.25), warn }); signal.throwIfAborted();
       for (const [i, m] of r.moments.entries()) {
         const head = `Монтирую клип ${i + 1} из ${r.moments.length}`, at = (p, t = head) => stage(t, 0.5 + (0.5 * (i + p)) / r.moments.length); at(0); if (!find("channels", ch.id)) break;
         let part; try { part = await src.cut(m, (p) => at(p * 0.2, `Скачиваю кусок для клипа ${i + 1} из ${r.moments.length}`)); } catch (e) { signal.throwIfAborted(); console.warn(e); warn(msg(e)); continue; } const { raw, from } = part, id = nid();
-        const clip = { id, channelId: ch.id, recordingId: rec.id, status: "render", created: Date.now(), score: m.score, reason: m.reason, votes: m.votes, judges: m.judges, title: m.title, caption: m.caption || "", tags: m.tags || [], variant: 0, game: rec.game, text: m.text, start: Math.max(0, +(m.start - from).toFixed(2)), end: +(m.end - from).toFixed(2), peak: m.peak - from, rawLen: Math.min(src.duration, m.end + PAD) - from, words: m.words.map((w) => ({ t: w.t, s: +(w.s - from).toFixed(2), e: +(w.e - from).toFixed(2) })).filter((w) => w.s >= 0) };
+        const clip = { id, channelId: ch.id, recordingId: rec.id, status: "render", created: Date.now(), score: m.score, reason: m.reason, votes: m.votes, judges: m.judges, title: m.title, caption: m.caption || "", tags: m.tags || [], variant: 0, game: rec.game, text: m.text, start: Math.max(0, +(m.start - from).toFixed(2)), end: +(m.end - from).toFixed(2), peak: m.peak - from, rawLen: Math.min(src.duration, m.end + PAD) - from, cuts: (m.cuts || []).map((c) => c.map((t) => +(t - from).toFixed(2))), words: m.words.map((w) => ({ t: w.t, s: +(w.s - from).toFixed(2), e: +(w.e - from).toFixed(2) })).filter((w) => w.s >= 0) };
         await put("raw-" + id, raw); S.clips.push(clip); try { await build(clip, (p) => at(0.2 + p * 0.8)); made.push(id); } catch (e) { if (signal.aborted) { await remove(clip); throw e; } console.warn(e); warn(msg(e)); } save();
       }
       merged(rec, { status: "done", duration: r.duration }); navigator.storage?.persist?.(); if (made.length) notify(`${ch.name}: готово клипов: ${made.length}`);
@@ -122,15 +123,22 @@ const WORK = {
 };
 const remove = async (c) => { S.clips = S.clips.filter((x) => x !== c); await drop(...["clip-", "raw-", "pic-"].map((k) => k + c.id)); save(); };
 async function extras(p) { const pic = async (x) => { const b = x.on && blobOf("file-" + x.file); return b ? openAsset(b, find("files", x.file)?.name || b.name || "", x.chroma, x.w || undefined) : null; }; return { assets: { banner: await pic(p.banner), pause: await pic(p.pause) }, music: p.music.on ? blobOf("file-" + p.music.file) : null }; }
-// Вебку ищем сами, если её не обвели. Соседние клипы той же записи помогают: где рамка видна лучше, оттуда и берём
+// Вебку ищем сами, если её не обвели. Соседние клипы той же записи помогают: где рамка видна лучше, оттуда и берём.
+// Потом просматриваем весь клип и решаем, куда в каждый момент смотрит камера
 async function camOf(c, raw) {
-  const src = await open(raw), len = c.end - c.start; let r; try { const s = await shots(src, Array.from({ length: 14 }, (_, i) => c.start + (len * (i + 0.5)) / 14), 960); r = await call("look", s, undefined, s.frames.map((f) => f.buffer), now); } catch (e) { if (now?.aborted) throw e; console.warn("Вебка не нашлась:", e); return null; } finally { src.close(); } const f = r.focus; if (!f) return r;
-  const near = S.clips.filter((x) => x.recordingId === c.recordingId && x !== c && x.auto?.cam && x.auto.rate > (r.rate || 0)).map((x) => x.auto).filter((a) => f.x > a.cam.x && f.x < a.cam.x + a.cam.w && f.y > a.cam.y && f.y < a.cam.y + a.cam.h && Math.abs(Math.log(a.focus.h / f.h)) < 0.4).sort((a, b) => b.rate - a.rate)[0]; return near ? { ...r, cam: near.cam, rate: near.rate } : r;
+  const src = await open(raw), end = Math.min(c.end, src.duration - 0.05), len = end - c.start;
+  try {
+    const s = await shots(src, Array.from({ length: 14 }, (_, i) => c.start + (len * (i + 0.5)) / 14), 960); let r = await call("look", s, undefined, s.frames.map((f) => f.buffer), now); const f = r.focus;
+    const near = f && S.clips.filter((x) => x.recordingId === c.recordingId && x !== c && x.auto?.cam && x.auto.rate > (r.rate || 0)).map((x) => x.auto).filter((a) => f.x > a.cam.x && f.x < a.cam.x + a.cam.w && f.y > a.cam.y && f.y < a.cam.y + a.cam.h && Math.abs(Math.log(a.focus.h / f.h)) < 0.4).sort((a, b) => b.rate - a.rate)[0]; if (near) r = { ...r, cam: near.cam, rate: near.rate }; if (src.h > src.w) r = { ...r, cam: null }; // видео уже вертикальное, отдельной вебки в нём нет
+    const seen = await scan(src, c.start, end, (q) => call("faces", q, undefined, q.frames.map((x) => x.buffer), now), now); let track = route({ ...seen, cam: r.cam }); const part = !r.cam && src.w > src.h && corner(track);
+    if (part) { const s = await shots(src, Array.from({ length: 12 }, (_, i) => part.from + ((part.to - part.from) * (i + 0.5)) / 12), 960), q = await call("look", s, undefined, s.frames.map((f) => f.buffer), now); if (q.cam) { r = q; track = route({ ...seen, cam: r.cam }); } }
+    return { ...r, track };
+  } catch (e) { if (now?.aborted) throw e; console.warn("Лица не нашлись:", e); return null; } finally { src.close(); }
 }
 async function build(c, onProgress) {
   const raw = blobOf("raw-" + c.id), ch = find("channels", c.channelId), signal = now; if (!raw) throw new Error("Исходник клипа уже удалён"); const had = !!urlOf("clip-" + c.id); merged(c, { status: "render", error: "" });
   try {
-    if (ch && !ch.cam && c.auto === undefined) { c.auto = await camOf(c, raw); if (c.auto?.cam) ch.autoCam = c.auto.cam; }
+    if (ch && !ch.cam && stale(c)) { c.auto = await camOf(c, raw); if (c.auto?.cam) ch.autoCam = c.auto.cam; }
     const { preset, offerId } = withOffer(presetOf(c.presetId || ch?.presetId), c.channelId), hypno = c.hypno || chooseHypno(preset, S.hypnos, Math.floor(Math.random() * 1e9)); let voice = null; if (preset.voice.on && c.title) { const v = await first("voice", (ai) => speak(ai, c.title)); if (v.value) voice = new Blob([v.value], { type: "audio/mpeg" }); }
     const r = await render({ raw, clip: c, view: viewOf(ch, c.auto), preset: unique(preset, c.id * 31 + (c.created % 1e5)), hypno, voice, ...(await extras(preset)), onProgress, signal }); await put("clip-" + c.id, r.video); if (r.thumb) await put("pic-" + c.id, r.thumb); merged(c, { status: "ready", duration: r.duration, mode: r.mode, hasGame: r.hasGame, hypno, offerId, rendered: Date.now() });
   } catch (e) { merged(c, had ? { status: "ready", error: signal?.aborted ? "" : msg(e) } : { status: "fail", error: signal?.aborted ? "Монтаж остановлен" : msg(e) }); throw e; } finally { save(); }

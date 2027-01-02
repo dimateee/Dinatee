@@ -46,7 +46,7 @@ export function social(env) {
   /* ---------- Сами площадки ---------- */
   const SEND = {
     async youtube(acc, clip) {
-      const t = await token(acc), file = await env.file(clip), size = file.size, title = (clip.title || "Клип").replace(/[<>]/g, "").slice(0, 92) + " #shorts";
+      const t = await token(acc), file = await env.file(clip), size = file.size, title = (clip.title || String(clip.caption || "").split("\n")[0].trim() || "Клип").replace(/[<>]/g, "").slice(0, 92) + " #shorts";
       const { r } = await call("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", { method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json; charset=UTF-8", "x-upload-content-type": "video/mp4", "x-upload-content-length": String(size) }, body: JSON.stringify({ snippet: { title, description: text(clip).replace(/[<>]/g, ""), tags: clip.tags || [], categoryId: "20" }, status: { privacyStatus: acc.privacy || "public", selfDeclaredMadeForKids: false } }) }, "YouTube");
       const { j } = await call(r.headers.get("location"), { method: "PUT", headers: { "content-type": "video/mp4" }, body: file }, "YouTube"); return { ext: j.id, url: `https://youtube.com/shorts/${j.id}` };
     },

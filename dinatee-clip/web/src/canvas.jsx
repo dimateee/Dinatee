@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { createHypno } from "../../shared/hypno.js";
 import { coverCrop, createComposer, dodge } from "../../shared/compose.js";
+import { partAt, spot } from "../../shared/track.js";
 import { DEFAULT_PRESET, FONTS, FPS, H, W, merge } from "../../shared/preset.js";
 import { drawCam, drawGame } from "../../shared/scene.js";
 import { DEMO, media } from "./api.js";
@@ -37,7 +38,10 @@ export function drawVideo(g, t, comp, preset, { channel, frame, seed = 1, hasGam
   const { L } = comp, z = comp.zoom(t), fx = preset.fx; g.save(); const look = [fx.brightness && `brightness(${1 + fx.brightness})`, fx.contrast !== 1 && `contrast(${fx.contrast})`, fx.saturation !== 1 && `saturate(${fx.saturation})`, fx.hue && `hue-rotate(${fx.hue}deg)`].filter(Boolean).join(" "); g.filter = look || "none";
   const area = (r, src, kind, zoom, cover = true, avoid = null, focus = null) => { g.save(); g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip(); g.translate(r.x + r.w / 2, r.y + r.h / 2); g.scale(zoom * (fx.mirror ? -1 : 1), zoom); if (frame) { const c = cover ? dodge(coverCrop(src, frame.width, frame.height, r.w, r.h, 1, focus), avoid, frame.width, frame.height) : { x: 0, y: 0, w: frame.width, h: frame.height }; g.drawImage(frame, c.x, c.y, c.w, c.h, -r.w / 2, -r.h / 2, r.w, r.h); } else (kind === "game" ? drawGame : drawCam)(g, -r.w / 2, -r.h / 2, r.w, r.h, t, seed); g.restore(); };
   if (L.mode === "full") { const h = frame ? Math.min(H, (W * frame.height) / frame.width) : (W * 9) / 16; g.filter = "none"; g.imageSmoothingQuality = "high"; g.drawImage(blurred(frame, look, fx.mirror, t, seed), 0, 0, W, H); g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(0, 0, W, H); g.filter = look || "none"; area({ x: 0, y: (H - h) / 2, w: W, h }, null, hasGame ? "game" : "cam", z, !!frame && frame.height / frame.width > H / W); }
-  else { const whole = L.mode === "crop", cam = channel?.cam || channel?.autoCam; if (L.free) { g.filter = "none"; g.drawImage(blurred(frame, look, fx.mirror, t, seed), 0, 0, W, H); g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(0, 0, W, H); g.filter = look || "none"; } if (L.bottom && L.mode === "game") area(L.bottom, channel?.game, "game", 1, true, channel?.game ? null : cam); area(L.cam, whole ? (channel?.game && !channel?.cam ? channel.game : null) : cam, "cam", z * preset.layout.camZoom, true, null, whole && channel?.cam ? null : channel?.focus); } g.restore();
+  else { const whole = L.mode === "crop", cam = channel?.cam || channel?.autoCam; if (L.free) { g.filter = "none"; g.drawImage(blurred(frame, look, fx.mirror, t, seed), 0, 0, W, H); g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(0, 0, W, H); g.filter = look || "none"; } if (L.bottom && L.mode === "game") area(L.bottom, channel?.game, "game", 1, true, channel?.game ? null : cam);
+    // Камера идёт за лицом по готовому пути. Дробные координаты: медленное движение не дрожит
+    if (comp.film && frame) { g.imageSmoothingQuality = "high"; for (const d of partAt(comp.film, t).draw) { const r = d.to, [x, y] = spot(d.k, t); g.save(); g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip(); g.translate(r.x + r.w / 2, r.y + r.h / 2); g.scale(z * (fx.mirror ? -1 : 1), z); g.drawImage(frame, x * frame.width, y * frame.height, d.w * frame.width, d.h * frame.height, -r.w / 2, -r.h / 2, r.w, r.h); g.restore(); } }
+    else area(L.cam, whole ? (channel?.game && !channel?.cam ? channel.game : null) : cam, "cam", z * preset.layout.camZoom, true, null, whole && channel?.cam ? null : channel?.focus); } g.restore();
 }
 // Миниатюра стиля для ленты пресетов: один кадр
 const TOY = { type: "escape", palette: "copper", glow: 0.8, seed: 21, params: {} };
@@ -49,6 +53,6 @@ export function ClipPic({ clip, S, live, size = 216, className = "pic" }) {
   useEffect(() => { st.current = null; }, [key]);
   useLoop(ref, (g, dt) => { if (!DEMO) return; if (!st.current) { const preset = presetFor(S, clip); st.current = { preset, t: live ? 0 : 3.1, c: createComposer({ preset, clip, hypno: clip.hypno }) }; } const s = st.current; s.t = (s.t + dt) % s.c.tl.total; g.setTransform(size / W, 0, 0, size / W, 0, 0); g.clearRect(0, 0, W, H); drawVideo(g, s.t, s.c, s.preset, { seed: clip.channelId }); s.c.draw(g, s.t); }, [key], live && !calm);
   if (!DEMO) return clip.status === "ready" ? <img className={className} loading="lazy" alt="" src={media.thumb(clip)} /> : <div className={className} style={{ display: "grid", placeItems: "center", color: "#a9abb3" }}>{clip.status === "fail" ? "Ошибка монтажа" : "Монтируется"}</div>;
-  return <canvas ref={ref} width={size} height={(size * 16) / 9} className={className} role="img" aria-label={clip.title} />;
+  return <canvas ref={ref} width={size} height={(size * 16) / 9} className={className} role="img" aria-label={clip.title || "Клип"} />;
 }
 export { calm, useLoop, FPS };

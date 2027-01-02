@@ -7,7 +7,8 @@ import { analyze } from "./analyze.js";
 import { first, speak } from "./ai.js";
 import { PAD, cutRaw, demoSource, DEMO_CAM, pickHypno, presetOf, render, viewOf, withOffer } from "./render.js";
 import { frame, probe, task } from "./media.js";
-import { defaultSpeech, look, ready } from "./local.js";
+import { defaultSpeech, follow, look, ready } from "./local.js";
+import { stale } from "../shared/compose.js";
 import { buildPlan } from "../shared/plan.js";
 import { publish, remind } from "./publish.js";
 import { describe, factsOf } from "../shared/post.js";
@@ -51,13 +52,13 @@ const WORK = {
       }
       if (!file || !fs.existsSync(file)) await load(rec.url);
       const info = await probe(file); await frame(file, Math.min(info.duration / 2, 600), at("files", `frame-${ch.id}.jpg`), 1280).catch(() => {}); Channels.set(ch.id, { frameAt: Date.now() });
-      // Клип зрителей уже отобран людьми: берём из него один лучший отрезок без порога
+      // Клип зрителей уже отобран людьми: берём его целиком, без порога, только убираем обрывки фраз по краям
       const cur = { ...(Channels.get(ch.id) || ch), about: rec }; // настройки могли поменять, пока видео качалось
-      const r = await analyze(file, rec.viewer ? { ...cur, strict: "custom", minScore: 0, limit: 1, title: /^[\w.-]+\.\w+\//.test(rec.title) ? "" : rec.title.slice(0, 90) } : cur, { stage: (s, p) => stage(s, 0.25 + p * 0.35), warn }); const made = [];
+      const r = await analyze(file, rec.viewer ? { ...cur, strict: "custom", minScore: 0, limit: 1, keep: true, title: /^[\w.-]+\.\w+\//.test(rec.title) ? "" : rec.title.slice(0, 90) } : cur, { stage: (s, p) => stage(s, 0.25 + p * 0.35), warn }); const made = [];
       for (const [i, m] of r.moments.entries()) {
         stage(`Монтирую клип ${i + 1} из ${r.moments.length}`, 0.6 + (0.4 * i) / r.moments.length); if (!Channels.get(ch.id)) break;
         const clip = Clips.add({ channelId: ch.id, recordingId: rec.id, status: "render", score: m.score, reason: m.reason, votes: m.votes, judges: m.judges, title: m.title, caption: m.caption || "", tags: m.tags || [], variant: 0, game: rec.game, text: m.text });
-        const from = await cutRaw(file, m, at("clips", `${clip.id}.raw.mp4`)); Clips.set(clip.id, { start: m.start - from, end: m.end - from, peak: m.peak - from, rawLen: m.end - from + PAD, words: m.words.map((w) => ({ t: w.t, s: +(w.s - from).toFixed(2), e: +(w.e - from).toFixed(2) })).filter((w) => w.s >= 0) });
+        const from = await cutRaw(file, m, at("clips", `${clip.id}.raw.mp4`)); Clips.set(clip.id, { start: m.start - from, end: m.end - from, peak: m.peak - from, rawLen: m.end - from + PAD, cuts: (m.cuts || []).map((c) => c.map((t) => +(t - from).toFixed(2))), words: m.words.map((w) => ({ t: w.t, s: +(w.s - from).toFixed(2), e: +(w.e - from).toFixed(2) })).filter((w) => w.s >= 0) });
         try { await renderClip(clip.id, (p) => stage(`Монтирую клип ${i + 1} из ${r.moments.length}`, 0.6 + (0.4 * (i + p)) / r.moments.length)); made.push(clip.id); } catch (e) { if (signal.aborted) { removeClip(clip.id); throw e; } warn(msg(e)); }
       }
       Recordings.set(rec.id, { status: "done", duration: r.duration }); if (made.length) events.notify(`${ch.name}: готово клипов: ${made.length}`);
@@ -74,15 +75,16 @@ const WORK = {
 };
 // Вебку ищем сами, если её не обвели вручную. Соседние клипы той же записи помогают друг другу: где рамка видна лучше, оттуда её и берём
 async function findCam(clip, raw) {
-  const r = await look(raw, clip.start, clip.end - clip.start); if (!r) return null; const f = r.focus; if (!f) return r;
-  const near = Clips.list((c) => c.recordingId && c.recordingId === clip.recordingId && c.id !== clip.id && c.auto?.cam && c.auto.rate > (r.rate || 0)).map((c) => c.auto).filter((a) => f.x > a.cam.x && f.x < a.cam.x + a.cam.w && f.y > a.cam.y && f.y < a.cam.y + a.cam.h && Math.abs(Math.log(a.focus.h / f.h)) < 0.4).sort((a, b) => b.rate - a.rate)[0];
-  return near ? { ...r, cam: near.cam, rate: near.rate } : r;
+  let r = await look(raw, clip.start, clip.end - clip.start); if (!r) return null; const f = r.focus, info = await probe(raw);
+  const near = f && Clips.list((c) => c.recordingId && c.recordingId === clip.recordingId && c.id !== clip.id && c.auto?.cam && c.auto.rate > (r.rate || 0)).map((c) => c.auto).filter((a) => f.x > a.cam.x && f.x < a.cam.x + a.cam.w && f.y > a.cam.y && f.y < a.cam.y + a.cam.h && Math.abs(Math.log(a.focus.h / f.h)) < 0.4).sort((a, b) => b.rate - a.rate)[0];
+  if (near) r = { ...r, cam: near.cam, rate: near.rate }; if (info.h > info.w) r = { ...r, cam: null }; // видео уже вертикальное, отдельной вебки в нём нет
+  const end = Math.min(clip.end, info.duration); const track = await follow(raw, clip.start, end - clip.start, { w: info.w, h: info.h, cam: r.cam, again: (q) => (r = q) }); return { ...r, track };
 }
 export async function renderClip(id, onProgress) {
   let clip = Clips.get(id), ch = Channels.get(clip?.channelId); if (!clip) throw new Error("Клип удалён"); const raw = at("clips", `${id}.raw.mp4`); if (!fs.existsSync(raw)) throw new Error("Исходник клипа уже удалён");
   Clips.set(id, { status: "render", error: "" }); const tmp = at("tmp", `${id}.mp4`), voiceFile = at("clips", `${id}.voice.mp3`);
   try {
-    if (ch && !ch.cam && clip.auto === undefined) { clip = Clips.set(id, { auto: await findCam(clip, raw) }); if (clip?.auto?.cam) Channels.set(ch.id, { autoCam: clip.auto.cam }); if (!clip) throw new Error("Клип удалён"); }
+    if (ch && !ch.cam && stale(clip)) { clip = Clips.set(id, { auto: await findCam(clip, raw) }); if (clip?.auto?.cam) Channels.set(ch.id, { autoCam: clip.auto.cam }); if (!clip) throw new Error("Клип удалён"); }
     const { preset, offerId } = withOffer(presetOf(clip.presetId || ch?.presetId), clip.channelId), hypno = clip.hypno || pickHypno(preset, id * 7919 + (clip.created % 1e6)), own = unique(preset, id * 31 + (clip.created % 1e5));
     if (preset.voice.on && clip.title && clip.voiced !== clip.title) { const v = await first("voice", (ai) => speak(ai, clip.title, voiceFile)); if (v.ai) Clips.set(id, { voiced: clip.title }); else rm(voiceFile); }
     const r = await render({ raw, clip, channel: viewOf(ch, clip.auto), preset: own, hypno, out: tmp, voiceFile: preset.voice.on ? voiceFile : null, onProgress }); fs.renameSync(tmp, at("clips", `${id}.mp4`)); await frame(at("clips", `${id}.mp4`), Math.min(1.2, r.duration / 2), at("clips", `${id}.jpg`), 360);

@@ -4,6 +4,7 @@ import { createComposer } from "../../../shared/compose.js";
 import { hypnoSound } from "../../../shared/hypno.js";
 import { STEP } from "../../../shared/moments.js";
 import { FPS, H, W } from "../../../shared/preset.js";
+import { GH, GW, cuts, gray, refine, span } from "../../../shared/track.js";
 import { isVideo, keyed, openPicture } from "../assets.js";
 import { drawVideo, fontsReady, userFonts } from "../canvas.jsx";
 import { join, level, limit, meter, stretch } from "./sound.js";
@@ -44,6 +45,17 @@ const even = (v) => Math.max(2, Math.round(v / 2) * 2);
 export async function shots(src, times, w, h = even((w * src.h) / src.w)) { const res = [], sink = new CanvasSink(src.v, { width: w, height: h, fit: "fill", poolSize: 1 }); for await (const f of sink.canvasesAtTimestamps(times.map((t) => src.t0 + t))) if (f) { res.push(f.canvas.getContext("2d").getImageData(0, 0, w, h).data); } return { frames: res, w, h }; }
 export async function picture(src, t, w = 1280) { const f = await new CanvasSink(src.v, { width: w, height: even((w * src.h) / src.w), fit: "fill" }).getCanvas(src.t0 + Math.max(0, t)); return f && jpeg(f.canvas); }
 const jpeg = (c, w = c.width) => { const o = new OffscreenCanvas(w, Math.round((w * c.height) / c.width)); o.getContext("2d").drawImage(c, 0, 0, o.width, o.height); return o.convertToBlob({ type: "image/jpeg", quality: 0.82 }); };
+// Просмотр куска записи для слежения: маленькие серые картинки 6 раз в секунду, по ним видно смену плана, и кадры для поиска лиц 3 раза в секунду
+export async function scan(src, from, to, findFaces, signal) {
+  const w = even(Math.min(640, src.w)), h = even((w * src.h) / src.w), sink = new CanvasSink(src.v, { width: w, height: h, fit: "fill", poolSize: 2 }), small = new OffscreenCanvas(GW, GH).getContext("2d", { willReadFrequently: true }), tiny = (c) => { small.imageSmoothingQuality = "high"; small.drawImage(c, 0, 0, GW, GH); return gray(small.getImageData(0, 0, GW, GH).data); };
+  const big = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true }), read = (c) => { big.drawImage(c, 0, 0); return big.getImageData(0, 0, w, h).data; };
+  const n = Math.max(2, Math.floor((to - from) * 6)), times = Array.from({ length: n }, (_, i) => from + (i * (to - from - 0.02)) / (n - 1)), grid = [], seen = []; let pack = [], i = 0;
+  const send = async () => { if (!pack.length) return; const list = pack; pack = []; const r = await findFaces({ frames: list.map((x) => x.d), w, h }); list.forEach((x, k) => seen.push({ t: x.t, faces: r[k] })); };
+  for await (const f of sink.canvasesAtTimestamps(times.map((t) => src.t0 + t))) { const t = times[i]; if (f) { grid.push({ t, g: tiny(f.canvas) }); if (i % 2 === 0) pack.push({ t, d: read(f.canvas) }); } i++; if (pack.length >= 12) { signal?.throwIfAborted(); await send(); } } await send();
+  // Точный кадр склейки: метка времени первого кадра нового плана
+  const joints = []; for (const [a, b] of cuts(grid)) { const list = []; for await (const f of sink.canvasesAtTimestamps(Array.from({ length: Math.ceil((b - a) * 60) + 2 }, (_, k) => src.t0 + Math.min(b, a + k / 60)))) if (f && f.timestamp !== list.at(-1)?.ts) list.push({ ts: f.timestamp, t: f.timestamp - src.t0, g: tiny(f.canvas) }); const t = refine(list); if (t) joints.push(t); }
+  return { seen, grid, joints, from, to, w: src.w, h: src.h };
+}
 // Есть ли движение вне вебки: если да, в записи идёт игра
 export async function hasGame(src, from, dur, cam) {
   if (!cam) return false; const { frames, w, h } = await shots(src, Array.from({ length: Math.floor(Math.min(dur, 20) * 2) }, (_, i) => from + i / 2), 64, 36); let diff = 0, cnt = 0;
@@ -84,7 +96,7 @@ let noise = null; function grain(g) { if (!noise) { noise = new OffscreenCanvas(
 export async function render({ raw, clip, view, game: drawn = true, preset, hypno, assets = {}, voice, music, onProgress = () => {}, signal }) {
   await Promise.all([fontsReady, userFonts()]); const src = raw && (await open(raw)); let out = null;
   try {
-    const game = preset.layout.mode === "auto" ? (src ? await hasGame(src, clip.start, clip.end - clip.start, view?.cam) : drawn) : false, comp = createComposer({ preset, clip: { ...clip, end: src ? Math.min(clip.end, src.duration) : clip.end }, hypno, hasGame: game, assets }), { tl } = comp, frames = Math.ceil(tl.total * FPS);
+    const game = preset.layout.mode === "auto" ? (src ? await hasGame(src, ...span(view, clip), view?.cam) : drawn) : false, comp = createComposer({ preset, clip: { ...clip, end: src ? Math.min(clip.end, src.duration) : clip.end }, hypno, hasGame: game, assets, view, source: src && { w: src.w, h: src.h } }), { tl } = comp, frames = Math.ceil(tl.total * FPS);
     const cv = new OffscreenCanvas(W, H), g = cv.getContext("2d", { alpha: false }), sound = await soundtrack(src || {}, tl, preset, { voice, music, toy: preset.hypno.sound && hypno && comp.L.mode === "hypno" ? hypnoSound(hypno, tl.total, RATE) : null }); signal?.throwIfAborted(); out = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
     const v = new CanvasSource(cv, { codec: await videoCodec(), bitrate: 9e6, keyFrameInterval: 2 }), a = new AudioBufferSource({ codec: await audioCodec(), bitrate: 160000 }); out.addVideoTrack(v, { frameRate: FPS }); out.addAudioTrack(a); await out.start(); const said = a.add(sound).then(() => a.close());
     const w = src && even(Math.min(1920, src.w)), sink = src && new CanvasSink(src.v, { width: w, height: even((w * src.h) / src.w), fit: "fill", poolSize: 2 }); let i = 0, thumb = null, last = null;

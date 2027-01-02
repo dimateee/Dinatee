@@ -1,4 +1,4 @@
-# Встроенный помощник: распознаёт речь (Whisper) и находит вебку в кадре.
+# Встроенный помощник: распознаёт речь (GigaAM для русского и английского, Whisper для остальных) и находит вебку и лица в кадре.
 # Общается строками JSON: запрос из stdin, ответ в stdout. Модели грузятся при первом обращении.
 import json, os, subprocess, sys
 
@@ -7,7 +7,9 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT, sys.stdout = sys.stdout, sys.stderr  # библиотеки не должны портить протокол
 speech = {}
+giga = None
 face = None
+GIGA = "istupakov/gigaam-v4-onnx", "8dc5855a691fb7f77081a46bf74c33980647c137"
 
 
 def reply(o):
@@ -25,7 +27,60 @@ def quiet():
         pass
 
 
+def sound(q):
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", q["file"], "-ac", "1", "-ar", "16000", "-f", "f32le", "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.float32)
+
+
+def pieces(x, f=1600, most=290, least=200):
+    """Делим запись на куски до 29 секунд по самым тихим местам, чтобы не резать слова. Тишину пропускаем"""
+    n = -(-len(x) // f)
+    rms = np.sqrt((np.pad(x, (0, n * f - len(x))).reshape(n, f) ** 2).mean(1)) if n else np.zeros(0)
+    a = 0
+    while a < n:
+        b = min(n, a + most)
+        if b < n:
+            b = a + least + int(np.argmin(rms[a + least:b + 1]))
+        if rms[a:b].max() > 0.006:
+            yield a * f, min(len(x), b * f)
+        a = max(b, a + 1)
+
+
+def clear(q):
+    """Точный слух для русской и английской речи. Возвращаем кусочки слов, в слова их собирает shared/gigaam.js"""
+    global giga
+    quiet()
+    if giga is None:
+        from huggingface_hub import snapshot_download
+        import onnx_asr
+        import onnxruntime
+
+        kw = dict(repo_id=GIGA[0], revision=GIGA[1], cache_dir=q["models"], allow_patterns=["config.json", "v4_rnnt_encoder.int8.onnx", "v4_rnnt_e2e_*"])
+        try:  # модель уже на диске: сеть не нужна
+            path = snapshot_download(local_files_only=True, **kw)
+            have = os.path.exists(os.path.join(path, "v4_rnnt_encoder.int8.onnx")) and os.path.exists(os.path.join(path, "v4_rnnt_e2e_joint.int8.onnx"))
+        except Exception:  # noqa: BLE001
+            have = False
+        if not have:
+            reply({"id": q["id"], "stage": "Скачиваю модель речи, это один раз"})
+            path = snapshot_download(**kw)
+        o = onnxruntime.SessionOptions()
+        o.intra_op_num_threads = int(q.get("threads") or 0)
+        giga = onnx_asr.load_model("gigaam-v4-e2e-rnnt", path, quantization="int8", sess_options=o, providers=["CPUExecutionProvider"]).with_timestamps()
+    if not q.get("file"):
+        return {"ok": True}
+    x, res = sound(q), []
+    for a, b in pieces(x):
+        if b - a < 1600:
+            continue
+        r = giga.recognize(x[a:b], sample_rate=16000)
+        res.append({"at": a / 16000, "end": (b - a) / 16000, "t": list(r.tokens or []), "s": [round(float(v), 2) for v in r.timestamps or []], "p": [round(float(np.exp(v)), 3) for v in r.logprobs or []]})
+    return {"pieces": res}
+
+
 def stt(q):
+    if (q.get("lang") or "ru") in ("ru", "en"):
+        return clear(q)
     quiet()
     from faster_whisper import WhisperModel
 
@@ -40,15 +95,14 @@ def stt(q):
             speech[name] = WhisperModel(name, **kw)
     if not q.get("file"):
         return {"ok": True}
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", q["file"], "-ac", "1", "-ar", "16000", "-f", "f32le", "-"], capture_output=True, check=True).stdout
-    audio = np.frombuffer(raw, np.float32)
-    segs, _ = speech[name].transcribe(audio, language=q.get("lang") or None, word_timestamps=True, vad_filter=True, beam_size=int(q.get("beam") or 2), condition_on_previous_text=False)
+    segs, _ = speech[name].transcribe(sound(q), language=q.get("lang") or None, word_timestamps=True, vad_filter=True, beam_size=int(q.get("beam") or 2), condition_on_previous_text=False)
     return {"words": [{"word": w.word.strip(), "start": round(w.start, 2), "end": round(w.end, 2)} for s in segs for w in (s.words or [])]}
 
 
 def check(q):
     import cv2  # noqa: F401
     import faster_whisper  # noqa: F401
+    import onnx_asr  # noqa: F401
 
     return {"ok": True}
 
@@ -67,6 +121,42 @@ def frames(q, n, width):
     return res
 
 
+def finder(W, H):
+    global face
+    import cv2
+
+    if face is None:
+        face = cv2.FaceDetectorYN.create(os.path.join(HERE, "../assets/models/face_detection_yunet_2023mar.onnx"), "", (W, H), 0.72, 0.3, 50)
+    face.setInputSize((W, H))
+    return face
+
+
+def faces(q):
+    """Лица в каждом step-м кадре отрезка, в долях кадра: по ним камера клипа следит за человеком"""
+    import cv2
+
+    cap, res, k = cv2.VideoCapture(q["file"]), [], 0
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30
+    first, last, step = round(q["start"] * fps), round((q["start"] + q["dur"]) * fps), max(1, round(fps / 3))
+    while k < last:
+        if k < first or (k - first) % step:
+            if not cap.grab():
+                break
+            k += 1
+            continue
+        ok, f = cap.read()
+        if not ok:
+            break
+        H, W = f.shape[:2]
+        w = min(640, W)
+        h = int(round(H * w / W))
+        _, found = finder(w, h).detect(cv2.resize(f, (w, h), interpolation=cv2.INTER_AREA))
+        res.append({"t": k / fps, "faces": [[round(float(v), 4) for v in ((d[0] + d[2] / 2) / w, (d[1] + d[3] / 2) / h, d[2] / w, d[3] / h, d[14])] for d in (found if found is not None else [])[:8]]})
+        k += 1
+    cap.release()
+    return {"seen": res}
+
+
 def lines_at(line, lo, hi, keep=7):
     """Самые заметные прямые линии между lo и hi: возможные края вебки"""
     lo, hi = int(max(1, lo)), int(min(len(line) - 2, hi))
@@ -82,17 +172,14 @@ def lines_at(line, lo, hi, keep=7):
 
 def look(q):
     """Где вебка и куда смотреть при обрезке. Координаты в долях кадра"""
-    global face
-    import cv2
-
     W = 960
     fr = frames(q, int(q.get("n") or 14), W)
     if not fr:
         return {"cam": None, "focus": None}
     H = fr[0].shape[0]
-    if face is None:
-        face = cv2.FaceDetectorYN.create(os.path.join(HERE, "../assets/models/face_detection_yunet_2023mar.onnx"), "", (W, H), 0.72, 0.3, 50)
-    face.setInputSize((W, H))
+    import cv2
+
+    face = finder(W, H)
     groups = []  # одно и то же лицо в разных кадрах
     for k, f in enumerate(fr):
         _, found = face.detect(f)
@@ -186,6 +273,6 @@ if __name__ == "__main__":
         except ValueError:
             continue
         try:
-            reply({"id": q["id"], "r": {"stt": stt, "look": look, "check": check}[q["op"]](q)})
+            reply({"id": q["id"], "r": {"stt": stt, "look": look, "faces": faces, "check": check}[q["op"]](q)})
         except Exception as e:  # noqa: BLE001
             reply({"id": q["id"], "error": f"{type(e).__name__}: {e}"[:300]})

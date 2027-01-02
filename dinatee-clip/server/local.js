@@ -1,4 +1,4 @@
-// Встроенный помощник на Python: слух (Whisper) и поиск вебки. Работает на этом же сервере, без ключей и оплаты
+// Встроенный помощник на Python: слух (GigaAM и Whisper), поиск вебки и лиц. Работает на этом же сервере, без ключей и оплаты
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -6,7 +6,10 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { at } from "./config.js";
-import { withTask } from "./media.js";
+import { joinPieces } from "../shared/gigaam.js";
+import { FPS } from "../shared/preset.js";
+import { GH, GW, corner, cuts, plan, refine } from "../shared/track.js";
+import { ff, withTask } from "./media.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const python = () => process.env.PYTHON_BIN || [at("py/bin/python"), "/opt/py/bin/python"].find((p) => fs.existsSync(p)) || "python3";
@@ -37,7 +40,17 @@ export function call(op, data, { stage } = {}) {
   });
 }
 const models = () => { const d = at("models"); fs.mkdirSync(d, { recursive: true }); return d; };
-export const hear = (file, model, stage) => call("stt", { file, model: model || defaultSpeech(), models: models(), threads: Math.max(1, Math.min(8, os.availableParallelism())) }, { stage });
+export const hear = async (file, model, stage, lang = process.env.SPEECH_LANG || "ru") => {
+  const r = await call("stt", { file, model: model || defaultSpeech(), lang, models: models(), threads: Math.max(1, Math.min(8, os.availableParallelism())) }, { stage }); if (!r.pieces) return r;
+  return { words: r.pieces.flatMap((x) => joinPieces(x.t, x.s, x.p, x.end).map((w) => ({ ...w, s: +(w.s + x.at).toFixed(2), e: +(w.e + x.at).toFixed(2) }))) };
+};
 export const ready = () => call("check", {});
 // Вебка и лицо в отрезке записи. Не получилось — монтируем по центру, как раньше
 export async function look(file, start, dur) { try { return await call("look", { file, start, dur }); } catch (e) { withTask()?.throwIfAborted(); console.error("[вебка]", e.message); return null; } }
+// Путь камеры на весь клип: лица 3 раза в секунду и точные места, где сменился план
+export async function follow(file, start, dur, { w, h, cam, again }) {
+  try {
+    const { seen } = await call("faces", { file, start, dur }), size = GW * GH, from = Math.round(start * FPS) / FPS, buf = await ff(["-ss", (Math.max(0, from - 0.004)).toFixed(3), "-t", dur.toFixed(3), "-i", file, "-vf", `scale=${GW}:${GH}:flags=area,format=gray`, "-f", "rawvideo", "-"], { collect: true }), n = Math.floor(buf.length / size), pic = (i) => ({ t: from + i / FPS, g: buf.subarray(i * size, (i + 1) * size) }), all = Array.from({ length: n }, (_, i) => pic(i)), grid = all.filter((_, i) => i % 5 === 0), num = (t) => Math.round((t - from) * FPS);
+    const scene = { seen, grid, joints: cuts(grid).map(([a, b]) => refine(all.slice(num(a), num(b) + 1))).filter(Boolean), from: start, to: start + dur, w, h }, track = plan({ ...scene, cam }), part = !cam && w > h && corner(track), found = part && (await look(file, part.from, part.to - part.from)); if (found?.cam) { again?.(found); return plan({ ...scene, cam: found.cam }); } return track;
+  } catch (e) { withTask()?.throwIfAborted(); console.error("[лица]", e.message); return null; }
+}

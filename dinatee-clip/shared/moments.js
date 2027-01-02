@@ -1,7 +1,9 @@
-// Поиск моментов: громкость → расшифровка → твои ИИ → оценка → заголовки.
+// Поиск моментов: громкость → расшифровка → законченные мысли или твои ИИ → оценка → заголовки.
 // Этот файл работает и на сервере, и прямо в браузере
 import { accept, describe, factsOf, headline } from "./post.js";
 import { lengthRange, threshold } from "./preset.js";
+import { grade, phrase, quiet, thoughts, tidy, trim, worthy } from "./thoughts.js";
+export { phrase };
 
 export const STEP = 0.5; // шаг измерения громкости, секунды
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -35,38 +37,37 @@ export function consensus(lists) {
 }
 const lines = (words) => { const out = []; let cur = null; for (const w of words) { if (!cur || w.s - cur.e > 1.2 || cur.n > 16 || /[.!?…]$/.test(cur.t)) { cur = { s: w.s, e: w.e, t: w.t, n: 1 }; out.push(cur); } else { cur.t += " " + w.t; cur.e = w.e; cur.n++; } } return out.map((l) => `[${l.s.toFixed(1)}] ${l.t}`).join("\n"); };
 
-// Надпись без ИИ: короткая законченная фраза поближе к кульминации, восклицания и вопросы в приоритете
-export function phrase(m) {
-  const all = []; let cur = []; for (const w of m.words.filter((w) => w.s >= m.start && w.e <= m.end)) { cur.push(w); if (/[.!?…]$/.test(w.t)) { all.push(cur); cur = []; } } if (cur.length) all.push(cur);
-  // Со строчной буквы начинается хвост фразы, которую клип обрезал
-  const len = Math.max(1, m.end - m.start), rate = (l) => (/[!?]$/.test(l.at(-1).t) ? 0.35 : 0) - (/^\p{Ll}/u.test(l[0].t) ? 0.5 : 0) - Math.abs((l[0].s + l.at(-1).e) / 2 - m.peak) / len - (new Set(l.map((w) => w.t.toLowerCase())).size < l.length * 0.7 ? 1 : 0), top = (list) => list.sort((a, b) => rate(b) - rate(a))[0];
-  let best = top(all.filter((l) => l.length >= 3 && l.length <= 8 && l.map((w) => w.t).join("").length >= 10));
-  // Коротких фраз нет: берём начало длинной, по возможности до запятой, и не обрываем на предлоге
-  if (!best) { best = (top(all.filter((l) => l.length > 8).map((l) => l.slice(0, 7))) || (all[0] || [])).slice(0, 7); const comma = best.findLastIndex((w) => /,$/.test(w.t)); if (comma >= 2) best = best.slice(0, comma + 1); while (best.length > 3 && /^(и|а|но|в|во|на|с|со|к|у|о|об|по|за|из|от|до|для|что|как|не|ни|я|ну|или|же|бы|the|a|an|to|of|and|in|on|i)$/i.test(best.at(-1).t)) best = best.slice(0, -1); }
-  return best.map((w) => w.t).join(" ").replace(/[.,…]+$/, "").replace(/^./u, (x) => x.toUpperCase());
-}
+// Делим запись на части примерно по две минуты. Границы ставим в тихих местах, чтобы не резать слова
+function parts(dur, db, size = 120) { const out = []; for (let a = 0; a < dur - 1; ) { let b = a + size; if (b > dur - 30) b = dur; else if (db.length) { let best = Infinity; for (let i = Math.round((b - 12) / STEP), to = Math.round((b + 12) / STEP), at = b; i < to; i++) { const v = (db[i] ?? 0) + (db[i + 1] ?? 0); if (v < best) { best = v; at = (i + 1) * STEP; } b = at; } } out.push([a, b]); a = b; } return out; }
 
 // Всё, что зависит от места работы, приходит снаружи: на сервере это ffmpeg, в браузере WebCodecs.
-// patience — до какой длины (в секундах) расшифровывать запись целиком, spots — сколько громких мест слушать на один будущий клип. loudness() — громкость по шагам STEP, hear(a, b, stage) — слова отрезка со своим отсчётом времени, ai — команда из shared/ai.js
-export async function findMoments({ duration: dur, audio, loudness, hear: listenTo, ai: { team, all, first, ask }, patience = { local: 1200, cloud: 2400, spots: 2 } }, channel, { stage = () => {}, warn = () => {} } = {}) {
-  const ranges = lengthRange(channel), limit = channel.limit || Infinity, want = Math.min(limit, Math.max(3, Math.round(dur / 180)));
+// patience.local — сколько миллисекунд встроенный слух может работать над одной записью: быстрый компьютер успеет прослушать её целиком, медленный возьмёт самые живые части.
+// patience.cloud — до какой длины (в секундах) платный слух получает запись целиком. loudness() — громкость по шагам STEP, hear(a, b, stage) — слова отрезка со своим отсчётом времени, ai — команда из shared/ai.js
+export async function findMoments({ duration: dur, audio, loudness, hear: listenTo, ai: { team, all, first, ask }, patience = {} }, channel, { stage = () => {}, warn = () => {} } = {}) {
+  const wait = { local: 15 * 60e3, cloud: 2400, ...patience }, ranges = lengthRange(channel), free = !(channel.lengths || []).length, limit = channel.limit || Infinity, want = Math.min(limit, Math.max(3, Math.round(dur / 180)));
   stage("Слушаю звук", 0.02);
-  const e = audio ? energy(await loudness()) : [], loud = peaks(e, Math.max(8, want * 3)), top = Math.max(1, ...e);
-  const at2 = (t) => (e[Math.round(t / STEP)] || 0) / top;
+  const db = audio ? await loudness() : [], e = audio ? energy(db) : [], loud = peaks(e, Math.max(8, want * 3)), top = Math.max(1, ...e);
+  // Насколько отрезок живее остальной записи: место его громких секунд среди всех
+  const order = [...e].sort((a, b) => a - b), place = (v) => { let a = 0, b = order.length; while (a < b) { const m = (a + b) >> 1; order[m] < v ? (a = m + 1) : (b = m); } return order.length ? a / order.length : 0.5; };
+  const alive = (a, b) => { const x = e.slice(Math.floor(a / STEP), Math.ceil(b / STEP)).sort((p, q) => q - p), n = Math.max(1, Math.round(x.length * 0.3)); return x.length ? 0.6 * place(x.slice(0, n).reduce((s, v) => s + v, 0) / n) + 0.4 * (x[0] / top) : 0.5; };
 
-  /* Расшифровка. Длинные записи распознаём не целиком, а вокруг громких мест: так дешевле */
-  let words = []; const heard = [], hear = team("stt");
-  const listen = async (a, b, stageAt) => {
-    heard.push([a, b]); const r = await listenTo(a, b, (t) => stage(t, stageAt)); if (!r.value) { warn(r.errors.join("; ")); return false; }
-    words.push(...r.value.map((w) => ({ t: w.t, s: w.s + a, e: w.e + a }))); return true;
+  /* Расшифровка */
+  let words = [], deaf = false; const heard = [], hear = team("stt");
+  const listen = async (a, b, stageAt, head) => {
+    heard.push([a, b]); const r = await listenTo(a, b, (t) => stage(head && !/^(Скачиваю|Включаю)/.test(t) ? head : t, stageAt)); if (!r.value) { warn(r.errors.join("; ")); deaf = true; return null; }
+    const got = tidy(r.value.map((w) => ({ ...w, s: w.s + a, e: w.e + a }))); words.push(...got); return got;
   };
   if (audio && hear.length) {
-    // Встроенный слух работает на обычном процессоре, поэтому длинные записи он слушает экономнее
-    const local = hear[0].provider === "local", whole = channel.fullText || dur <= (local ? patience.local : patience.cloud), few = local && !team("finder").length, half = Math.max(30, clamp(24, ...ranges[0]) * 0.7 + 6);
-    let win = []; if (whole) for (let t = 0; t < dur; t += 900) win.push([t, Math.min(dur, t + 900)]);
-    else { for (const p of loud.slice(0, local ? Math.min(12, Math.ceil(want * patience.spots)) : want * 2).sort((a, b) => a.t - b.t)) { const a = Math.max(0, p.t - (few ? half : 70)), b = Math.min(dur, p.t + (few ? half : 50)), l = win.at(-1); if (l && a <= l[1] && b - l[0] < 900) l[1] = b; else win.push([l ? Math.max(a, l[1]) : a, b]); } win = win.filter(([a, b]) => b - a > 5); }
-    for (const [i, [a, b]] of win.entries()) { const p = 0.08 + (0.42 * i) / win.length; stage(`Расшифровываю речь, часть ${i + 1} из ${win.length}`, p); if (!(await listen(a, b, p))) break; }
+    const local = hear[0].provider === "local", list = parts(dur, db), alivest = [...list].sort((x, y) => alive(...y) - alive(...x)), clock = (t) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}`;
+    const go = async (todo) => { for (const [i, [a, b]] of todo.entries()) { const p = 0.08 + 0.42 * (i / todo.length), head = list.length > 1 && `Слушаю речь: ${clock(a)} из ${clock(dur)}`; stage(head || "Слушаю речь", p); if (!(await listen(a, b, p, head))) return; } };
+    if (channel.fullText || list.length < 3 || (!local && dur <= wait.cloud)) await go(list);
+    else if (!local) await go(alivest.slice(0, Math.max(4, want * 2)).sort((x, y) => x[0] - y[0]));
+    else { // Первую часть слушаем ради замера: сколько ещё успеем за отведённое время. Загрузку модели в замер не берём
+      await go(alivest.slice(0, 1)); if (!deaf) { const t = Date.now(); await go(alivest.slice(1, 2)); const one = Math.max(1, Date.now() - t), n = Math.max(3, Math.floor(wait.local / one)); if (!deaf) await go(alivest.slice(2, n).sort((x, y) => x[0] - y[0])); if (n < list.length && !deaf) warn(`Запись длинная, поэтому прослушано ${Math.round((n / list.length) * 100)} % самых живых мест`); } }
+    words.sort((a, b) => a.s - b.s);
   }
+  // Между прослушанными частями есть пропуски: клип не должен через них перешагивать
+  const gaps = heard.map((x) => x).sort((a, b) => a[0] - b[0]).flatMap(([, b], i, l) => (l[i + 1] && l[i + 1][0] - b > 0.1 ? [b] : [])), ideas = thoughts(words, { ranges, dur, loud: alive, spread: free, blocks: (a, b) => gaps.some((g) => g >= a - 0.5 && g <= b + 0.5) });
 
   /* Охотники */
   let found = []; const inRange = (m) => m.end > m.start && m.start >= 0 && m.start < dur;
@@ -77,16 +78,23 @@ export async function findMoments({ duration: dur, audio, loudness, hear: listen
       const r = await all("finder", { transcript: lines(part), loud_moments: loud.filter((p) => p.t >= a && p.t < a + 900).slice(0, 12).map((p) => Math.round(p.t)), lengths: ranges, duration: Math.round(dur) }); r.errors.forEach(warn);
       for (const { ai, value } of r.answers) { const l = lists.get(ai.id) || { by: ai.name, moments: [] }; l.moments.push(...value.moments.filter(inRange).map((m) => ({ ...m, score: clamp(m.score, 0, 100) }))); lists.set(ai.id, l); }
     }
-    found = consensus([...lists.values()]);
+    // ИИ называет время примерно, а клип начинаем и кончаем ровно на границах фраз
+    found = consensus([...lists.values()]).map((m) => { let best = null, mark = 0; for (const x of ideas) { const o = Math.min(x.end, m.end) - Math.max(x.start, m.start); if (o <= 0) continue; const v = o / (Math.max(x.end, m.end) - Math.min(x.start, m.start)) + 0.25 * x.raw; if (v > mark && o > 0.6 * (m.end - m.start)) { mark = v; best = x; } } return best ? { ...m, start: best.start, end: best.end, neat: true } : m; });
   }
-  // Звука нет или он ровный: берём моменты равномерно по записи
+  // Короткое видео или клип зрителей сами по себе один момент: берём его целиком, только без обрывков фраз по краям
+  const short = dur <= 75 && free, talky = words.length / Math.max(1, heard.reduce((a, [x, y]) => a + y - x, 0) || dur) > 0.4;
+  if (!found.length && (channel.keep || short)) {
+    const near = ideas.length ? ideas : thoughts(words, { ranges: [[Math.min(8, dur * 0.5), 75]], dur, loud: alive, spread: true }), best = near.map((x) => [(1.15 * (x.end - x.start)) / dur + x.raw, x]).sort((a, b) => b[0] - a[0])[0]?.[1], whole = { ...trim(words, dur), raw: 0.6, why: ["короткое видео целиком"] }, m = best && best.end - best.start > 0.6 * Math.min(dur, 70) && best.raw > 0.55 ? best : whole;
+    found = [{ ...m, neat: true, score: Math.max(66, grade(m.raw)), reason: m.why.join(", "), votes: [] }];
+  }
+  if (!found.length && talky) { const most = Math.max(3, Math.ceil(dur / 150)), pick = []; for (const m of ideas) { if (pick.length >= most) break; if (pick.every((x) => overlap(x, m) < 0.15)) pick.push(m); } found = pick.map((m) => ({ ...m, neat: true, score: grade(m.raw), reason: m.why.join(", "), votes: [] })); }
+  // Речи почти нет, например в игре без голоса: опираемся на громкость. Звука нет или он ровный: берём моменты равномерно
   const spots = Math.max(1, Math.min(want, Math.floor(dur / 45))), even = Array.from({ length: spots }, (_, i) => ({ t: (dur * (i + 0.6)) / spots, v: 0 }));
-  // Без охотников (или если все промолчали из-за ошибок) опираемся на громкость
   if (!found.length) {
     const rate = (a, b) => words.filter((w) => w.s >= a && w.s < b).length / Math.max(1, b - a), base = words.length / Math.max(1, dur);
-    found = (loud.length ? loud : even).map((p) => { const [lo, hi] = ranges[0], len = Math.min(dur, clamp(24, lo, hi)), start = Math.max(0, p.t - len * 0.6), m = { start, end: Math.min(dur, start + len), peak: p.t }; return { ...m, score: Math.round(48 + 34 * (p.v / top) + clamp(18 * (rate(m.start, m.end) / (base || 1) - 0.6), 0, 18)), reason: "Громкий момент", votes: [] }; });
+    found = (loud.length ? loud : even).map((p) => { const [lo, hi] = ranges[0], len = Math.min(dur, clamp(24, lo, hi)), start = Math.max(0, p.t - len * 0.6), m = { start, end: Math.min(dur, start + len), peak: p.t }; return { ...m, score: Math.round(48 + 34 * (p.v / top) + clamp(18 * (rate(m.start, m.end) / (base || 1) - 0.6), 0, 18)), reason: "громкий момент", votes: [] }; });
   }
-  let list = []; for (const m of found.sort((a, b) => b.score - a.score)) { const f = { ...m, ...fit(m, ranges, dur, words) }; if (f.end - f.start < 5 || list.some((x) => overlap(x, f) > 0.35)) continue; f.peak = m.peak > f.start && m.peak < f.end ? m.peak : f.start + STEP * e.slice(Math.round(f.start / STEP), Math.round(f.end / STEP)).reduce((b, v, i, a) => (v > a[b] ? i : b), 0); list.push(f); }
+  let list = []; for (const m of found.sort((a, b) => b.score - a.score)) { const f = m.neat ? { ...m } : { ...m, ...fit(m, ranges, dur, words) }; if (f.end - f.start < 5 || list.some((x) => overlap(x, f) > 0.35)) continue; f.peak = m.peak > f.start && m.peak < f.end ? m.peak : f.start + STEP * e.slice(Math.round(f.start / STEP), Math.round(f.end / STEP)).reduce((b, v, i, a) => (v > a[b] ? i : b), 0); list.push(f); }
   list = list.slice(0, Math.min(60, limit * 3)); list.forEach((m, i) => { m.n = i + 1; m.words = words.filter((w) => w.s >= m.start - 5 && w.e <= m.end + 5); m.text = m.words.filter((w) => w.s >= m.start && w.e <= m.end).map((w) => w.t).join(" "); });
   const brief = (l) => ({ clips: l.map((m) => ({ id: m.n, title: m.title, text: m.text.slice(0, 1500), seconds: Math.round(m.end - m.start) })) });
   const batches = (l, n = 12) => Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, i * n + n));
@@ -94,19 +102,23 @@ export async function findMoments({ duration: dur, audio, loudness, hear: listen
   /* Судьи */
   const withText = list.filter((m) => m.text);
   if (withText.length && team("judge").length) for (const b of batches(withText)) { stage("Ставлю баллы", 0.76); const r = await all("judge", brief(b)); r.errors.forEach(warn); for (const m of b) { const s = r.answers.flatMap(({ ai, value }) => value.scores.filter((x) => x.id === m.n).slice(0, 1).map((x) => ({ by: ai.name, score: clamp(Math.round(x.score), 0, 100), why: x.why }))); if (s.length) { m.judges = s; m.score = Math.round(s.reduce((a, x) => a + x.score, 0) / s.length); } } }
-  const min = threshold(channel); let good = list.filter((m) => m.score >= min).sort((a, b) => b.score - a.score).slice(0, limit);
+  const min = threshold(channel), best = list.sort((a, b) => b.score - a.score); let good = best.filter((m) => m.score >= min).slice(0, limit);
+  // Совсем без клипа не оставляем: при обычном отборе берём лучшее из того, что есть
+  if (!good.length && best.length && ["soft", "normal", undefined].includes(channel.strict) && best[0].score >= min - 25) { good = best.slice(0, 1); warn("Сильных моментов в записи не нашлось, поэтому взял один, лучший из того, что есть"); }
 
   // Отобранным моментам, которые ещё не слушали, тоже нужны субтитры
   const total = words.length, blank = hear.length && audio ? good.filter((m) => !m.words.length && !heard.some(([a, b]) => m.start >= a && m.end <= b)) : [];
-  for (const [i, m] of blank.entries()) { stage(`Пишу субтитры, клип ${i + 1} из ${blank.length}`, 0.8 + (0.05 * i) / blank.length); const a = Math.max(0, m.start - 5); words = []; if (!(await listen(a, Math.min(dur, m.end + 5), 0.8))) break; const f = fit(m, ranges, dur, words); if (!good.some((x) => x !== m && overlap(x, f) > 0.35)) Object.assign(m, f); if (m.peak <= m.start || m.peak >= m.end) m.peak = (m.start + m.end) / 2; m.words = words; m.text = words.filter((w) => w.s >= m.start && w.e <= m.end).map((w) => w.t).join(" "); }
+  for (const [i, m] of blank.entries()) { stage(`Пишу субтитры, клип ${i + 1} из ${blank.length}`, 0.8 + (0.05 * i) / blank.length); const a = Math.max(0, m.start - 5); words = []; if (!(await listen(a, Math.min(dur, m.end + 5), 0.8))) break; const f = m.neat ? {} : fit(m, ranges, dur, words); if (!good.some((x) => x !== m && overlap(x, f) > 0.35)) Object.assign(m, f); if (m.peak <= m.start || m.peak >= m.end) m.peak = (m.start + m.end) / 2; m.words = words; m.text = words.filter((w) => w.s >= m.start && w.e <= m.end).map((w) => w.t).join(" "); }
 
   /* Заголовки и подписи */
   const talk = good.filter((m) => m.text);
   for (const b of batches(talk)) { stage("Придумываю заголовки", 0.86); const t = await first("titler", (ai) => ask(ai, "titler", brief(b))); t.errors?.forEach(warn); t.value?.titles.forEach((x) => { const m = b.find((m) => m.n === x.id); if (m && x.title.trim()) m.title = x.title.trim().slice(0, 90); }); }
-  for (const m of good) m.title ||= channel.title || phrase(m);
+  for (const m of good) m.title ||= (worthy(channel.title) && channel.title) || phrase(m);
+  // Тихие паузы внутри клипа: монтаж их вырежет
+  for (const m of good) { m.cuts = quiet(m.words, m, db, STEP); m.reason = String(m.reason || "").replace(/^./u, (x) => x.toUpperCase()); }
   // Подпись и хэштеги есть у каждого клипа: пишет ИИ, а без него текст собирается сам
   const rec = channel.about || {}, facts = (m) => factsOf(m, channel, rec), { author, game, source } = facts({}), from = { channel: author, game, video: headline(source, author) };
   if (team("caption").length) for (const b of batches(talk)) { stage("Пишу описания", 0.9); const c = await first("caption", (ai) => ask(ai, "caption", { ...from, ...brief(b) })); c.errors?.forEach(warn); c.value?.captions.forEach((x) => { const m = b.find((m) => m.n === x.id); if (m) Object.assign(m, accept(x, facts(m))); }); }
   for (const m of good) if (!m.caption) Object.assign(m, describe(facts(m)));
-  return { duration: dur, moments: good, found: list.length, words: total || words.length, level: at2(0) };
+  return { duration: dur, moments: good, found: list.length, words: total || words.length, level: +((e[0] || 0) / top).toFixed(2) };
 }
