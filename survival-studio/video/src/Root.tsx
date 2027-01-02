@@ -32,6 +32,7 @@ import { HantaCover } from "./episodes/hanta/HantaCover";
 import { Hanta1, HANTA1_FRAMES } from "./episodes/hanta/Hanta1";
 import { Petr1, PETR1_FRAMES } from "./episodes/petr/Petr1";
 import { PetrHeads, PetrKeys } from "./episodes/petr/Heads";
+import { PetrCover } from "./episodes/petr/Cover";
 import { Moroz1, MOROZ1_FRAMES } from "./episodes/moroz/Moroz1";
 import { Db3, DB3_FRAMES } from "./episodes/db/Db3";
 import { Podval3b, PODVAL3B_FRAMES } from "./episodes/podval/Podval3b";
@@ -112,6 +113,7 @@ export const RemotionRoot: React.FC = () => {
       <Composition id="HantaCover" component={HantaCover} defaultProps={{ wide: false }} durationInFrames={1} fps={24} width={1080} height={1920} />
       <Composition id="HantaThumb" component={HantaCover} defaultProps={{ wide: true }} durationInFrames={1} fps={24} width={1280} height={720} />
       <Composition id="PetrHeads" component={PetrHeads} durationInFrames={1} fps={30} width={3000} height={3300} />
+      <Composition id="PetrCover" component={PetrCover} durationInFrames={1} fps={30} width={1080} height={1920} />
       <Composition id="PetrKeys" component={PetrKeys} durationInFrames={1} fps={30} width={1080} height={1920} />
       <Composition id="Petr1" component={Petr1} defaultProps={{ withAudio: false }} durationInFrames={PETR1_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="Moroz1" component={Moroz1} defaultProps={{ withAudio: false }} durationInFrames={MOROZ1_FRAMES} fps={30} width={1080} height={1920} />

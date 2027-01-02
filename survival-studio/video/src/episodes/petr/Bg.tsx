@@ -71,7 +71,6 @@ export const Gate: React.FC<{ f: number; open?: number; lamp?: boolean; lampX?: 
     <path d="M-300,320 H1400 V362 H-300 Z" fill="#e3c38d" stroke={INK} strokeWidth={8} /><path d="M-300,362 H1400 V384 H-300 Z" fill="#a8824e" stroke={INK} strokeWidth={6} />
     {[-180, 60, 300, 780, 1020, 1260].map((x) => <g key={x}><rect x={x - 70} y={210} width={140} height={112} fill="#a53c31" stroke={INK} strokeWidth={8} /><rect x={x - 70} y={210} width={140} height={112} fill="url(#wv)" /><path d={`M${x - 84},216 C${x - 76},176 ${x - 40},186 ${x - 16},168 C${x + 20},158 ${x + 60},180 ${x + 84},216 C${x + 50},230 ${x + 20},212 ${x - 10},224 C${x - 40},236 ${x - 60},214 ${x - 84},216 Z`} fill="url(#snow)" stroke={INK} strokeWidth={6} strokeLinejoin="round" /></g>)}
     <path d="M-300,330 C-240,290 -160,318 -80,300 C40,280 120,316 220,298 C330,284 420,312 540,296 C660,284 760,314 880,298 C1000,284 1120,314 1400,296 V330 C1200,352 1080,328 960,346 C840,362 760,332 640,350 C520,362 430,334 320,350 C200,364 90,330 -40,348 C-140,360 -220,340 -300,330 Z" fill="url(#snow)" stroke={INK} strokeWidth={7} strokeLinejoin="round" />
-    {note >= 0 && <g transform={`translate(972,660) scale(.3) rotate(${2 + Math.sin(f * 0.13) * 0.8})`}><Decree axe={note} f={f} /></g>}
     {/* арка */}
     <path d="M222,1300 V620 C222,440 380,400 540,400 C700,400 858,440 858,620 V1300 Z" fill="#14101f" stroke={INK} strokeWidth={10} />
     {open > 0 && <g><path d="M262,1300 V620 C262,490 400,452 540,452 C680,452 818,490 818,620 V1300 Z" fill="#4b6f9f" /><path d="M262,1300 V1080 C400,1040 660,1050 818,1086 V1300 Z" fill="#d5e3f3" stroke={INK} strokeWidth={5} /><House x={330} y={1100} w={170} h={110} c="#c7a25c" rf="#41586e" seed={6} /><House x={600} y={1100} w={170} h={130} c="#c2604b" rf="#3f4f63" seed={11} /></g>}
@@ -84,7 +83,7 @@ export const Gate: React.FC<{ f: number; open?: number; lamp?: boolean; lampX?: 
     {lamp && <g transform={`translate(${lampX},640)`}><path d="M-96,-24 H0 M-96,-24 V24 L-40,-24" fill="none" stroke={INK} strokeWidth={17} strokeLinejoin="round" strokeLinecap="round" /><g transform="translate(0,-22)"><Lantern f={f} /></g></g>}
     <path d="M-300,1292 C-120,1240 40,1290 200,1262 C330,1244 420,1290 560,1276 C720,1262 820,1240 940,1264 C1100,1290 1220,1250 1400,1280 V2200 H-300 Z" fill="url(#snowG)" stroke={INK} strokeWidth={8} />
     <Ground y={1380} seed={8} path={false} />
-  </g>
+  {note >= 0 && <g transform={`translate(1000,664) scale(.4) rotate(${2 + Math.sin(f * 0.13) * 0.8})`}><Decree axe={note} f={f} /></g>}</g>
 );
 /** ближний сугроб — передний слой */
 export const Drift: React.FC<{ dx?: number; y?: number }> = ({ dx = 0, y = 0 }) => <path transform={`translate(${dx},${y})`} d="M-400,1760 C-240,1640 -60,1690 80,1730 C260,1780 420,1800 620,1770 C820,1740 980,1650 1160,1672 C1300,1690 1400,1730 1500,1720 V2200 H-400 Z" fill="url(#snowF)" stroke={INK} strokeWidth={9} />;
