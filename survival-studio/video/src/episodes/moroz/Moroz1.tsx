@@ -29,7 +29,12 @@ const ACCENTS: Record<number, "yellow" | "red"> = Object.fromEntries(ACC.map(([w
   if (i < 0) throw new Error(`нет слова «${w}» №${n}`);
   return [i, c];
 }));
-const PH = chunk(WORDS, FPS).map((p, i) => (i === 0 ? { ...p, from: 0 } : p));
+// фраза не тянется через склейку: слова договорены — на следующем плане её уже нет
+const CUTS = SH.map((s) => F(s.t0));
+const PH = chunk(WORDS, FPS).map((p, i) => {
+  const end = F(WORDS[p.lines.flat().slice(-1)[0]].end), cut = CUTS.find((c) => c >= end - 2 && c < p.to);
+  return { ...p, from: i === 0 ? 0 : p.from, to: cut ?? p.to };
+});
 PH.forEach((p) => { if (p.lines.flat().filter((i) => ACCENTS[i]).length > 1) throw new Error("два цветных слова: " + p.lines.flat().map((i) => WORDS[i].word).join(" ")); });
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 const out3 = Easing.bezier(0.16, 1, 0.3, 1);

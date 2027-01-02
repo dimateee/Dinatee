@@ -32,8 +32,16 @@ def eyes(p, target, w=1.0, lim=27):
     for s in 'LR':
         for k in p.sub[f'Bip01 {s}Eye']: p.W[k] = hd@p.rest[k]   # сброс: второй вызов за кадр не удваивает поворот
     for s in 'LR': d = (Vector(target)-p.pos(f'{s}Eye')).normalized(); q = pose.quat_between(fw, d); p.rot(f'{s}Eye', Quaternion(q.axis, min(q.angle, math.radians(lim))*w))
-def gaze(p, t, G, H=None, lag_=.13, hw=.85):
-    """Сначала глаза (G), голова догоняет (H или та же точка с опозданием)."""
+def turn(p, H, t, w=.85, T=.40, maxdeg=65, lag_=.05):
+    """Поворот головы за время ≈T: усредняем углы на цель за последние T секунд — рывка не бывает, даже если цель проскакивает мимо лица."""
+    e = (p.pos('LEye')+p.pos('REye'))/2; fw = p.facing(); fy = math.atan2(fw.x, fw.y); a = b = W = 0; n = 17
+    for i in range(n):
+        u = i/(n-1); k = min(1, .15+math.sin(math.pi*min(u, 1-u)/.5)) if 0 < u < 1 else .15; d = Vector(H(t-lag_-u*T))-e
+        y = (math.atan2(d.x, d.y)-fy+math.pi)%(2*math.pi)-math.pi; q = math.atan2(d.z, math.hypot(d.x, d.y)); a += k*max(-math.radians(maxdeg), min(math.radians(maxdeg), y)); b += k*q; W += k
+    a = a/W+fy; b /= W; p.look(e+Vector((math.sin(a)*math.cos(b), math.cos(a)*math.cos(b), math.sin(b)))*3, w, maxdeg=maxdeg)
+def gaze(p, t, G, H=None, lag_=.13, hw=.85, T=None, maxdeg=65):
+    """Сначала глаза (G), голова догоняет (H или та же точка с опозданием). T — плавный поворот головы за T секунд вслед за глазами."""
+    if T: turn(p, G, t, hw, T, maxdeg); eyes(p, G(t)); return
     p.look((H or (lambda q: G(q-lag_)))(t), hw); eyes(p, G(t))
 def eye_at(p, target, w=1.0, feet=True):
     """Корпус подаётся так, чтобы глаз оказался в точке."""
