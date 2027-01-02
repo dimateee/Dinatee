@@ -6,7 +6,7 @@ put(3.60, chatter(1.0), -27); [put(a, crack(), l, p) for a, l, p in ((4.10, -17,
 put(6.10, crunch(.42), -11, -.3); put(6.12, thud(52, .5, .3), -15); put(6.70, crunch(.46), -9, .3); put(6.72, thud(48, .6, .3), -13)
 [put(a, crunch(.34), l, .15) for a, l in ((7.28, -20), (7.86, -18))]; put(8.30, whoosh(.8, 200, 1600), -28)
 put(9.66, cloth(.3), -24); put(9.66, whoosh(.25), -26, -.3); put(11.26, cloth(.5), -27, .2); put(12.3, cloth(1.5), -30, .3); put(12.35, breath(.5), -33, .3)
-CALM = np.interp(tt, [0, 35.5, 37.5, 38.5, 40.2, 42], [1, 1, .15, .12, .5, 1])
+CALM = np.interp(tt, PM([0, 35.5, 37.5, 38.5, 40.2, 42]), [1, 1, .15, .12, .5, 1])
 def MUSIC():
     bt = .30; q = lambda b, n, lv, o=0: put(b, harps(NOTE(n)), lv, .25 * (-1) ** o, MU, .25)
     A = ['A4', 'E4', 'C5', 'E4', 'B4', 'E4', 'G#4', 'E4', 'A4', 'E4', 'C5', 'E5', 'D5', 'C5', 'B4', 'G#4']; B = ['F4', 'C4', 'A4', 'C4', 'E4', 'B3', 'G#4', 'B3', 'A4', 'C5', 'E5', 'A5', 'G#5', 'E5', 'B4', 'G#4']
@@ -26,7 +26,7 @@ def creak(d=1.0): t = ax(d); f = 190 + 120 * np.sin(np.pi * t / d) + 14 * g.norm
 def slap(): t = ax(.3); return nz(.3, 300, 5000) * np.exp(-t / .016) + .9 * np.sin(2 * np.pi * (70 + 60 * np.exp(-t / .02)) * t) * np.exp(-t / .07)
 put(14.40, crunch(.5), -7, .35); put(14.42, thud(44, .7, .35), -10); put(14.55, cloth(.3), -29)
 put(15.20, cloth(.3), -25); put(15.36, whoosh(.24, 500, 4000), -23); put(15.50, metal(((700, 1, .4), (1700, .6, .3)), .3, .06), -22); put(15.95, cock(), -17, .1); put(17.48, cock(), -21)
-put(19.0, cloth(.8), -25, .2); put(20.02, whoosh(.55, 300, 6000), -13, .2); put(20.06, cloth(.6), -17); put(20.05, boom(1.0, 110, 45), -14)
+put(19.0, cloth(.45), -30, .2); put(20.02, whoosh(.55, 300, 6000), -13, .2); put(20.06, cloth(.6), -17); put(20.05, boom(1.0, 110, 45), -14)
 put(20.95, boing(), -22); put(21.0, cloth(.2), -28); put(21.72, whoosh(.2, 600, 5000), -25); put(21.96, glint(), -25)
 put(22.58, boom(1.6, 96, 40), -11); put(23.24, whoosh(.18), -22); put(23.30, boing(), -25)
 put(23.66, chatter(.95) * .5, -30); [put(23.7 + i * .11, metal(((1300 + 120 * (i % 3), 1, .3), (3100, .5, .2)), .12, .03), -31, .2) for i in range(8)]
@@ -43,7 +43,7 @@ put(46.02, breath(.75), -19); put(46.86, creak(1.05), -19); put(46.9, metal(((64
 put(48.5, cloth(.3), -28, .2); put(50.46, whoosh(.2), -26); put(50.72, boing(), -27); put(50.9, boom(1.1, 74, 36), -12); put(51.15, metal(((1180, 1, 1), (2790, .7, .8), (4630, .4, .5), (6900, .2, .3)), .8, .3), -15, .3); put(50.55, whoosh(1.3, 120, 900), -22, .3)
 _m1 = MUSIC
 def strings(t0, t1, notes, lv, trem=0., rise=0.):
-    n = int((t1 - t0) * SR); t = np.arange(n) / SR; x = sum(np.interp((t * NOTE(q) * (1 + d)) % 1, [0, 1], [-1, 1]) for q in notes for d in (-.003, .002)); x = bp(x, 90, 1700) * np.minimum(1, t / .12) * np.minimum(1, (t1 - t0 - t) / .12)
+    d1 = float(MM(t1) - MM(t0)); n = int(d1 * SR); t = np.arange(n) / SR; x = sum(np.interp((t * NOTE(q) * (1 + d)) % 1, [0, 1], [-1, 1]) for q in notes for d in (-.003, .002)); x = bp(x, 90, 1700) * np.minimum(1, t / .12) * np.clip((d1 - t) / .12, 0, 1)
     if trem: x *= .62 + .38 * np.sin(2 * np.pi * trem * t)
     if rise: x *= np.linspace(1 - rise, 1, n)
     put(t0, x, lv, 0, MU, .25)
@@ -62,4 +62,4 @@ def MUSIC():
         t = 42.0 + i * B; H(t, (n,), -15 if i % 4 == 0 else -19); (H(t, (BA[i // 2],), -16) if i % 2 == 0 else None); (put(t, snare(1 if i % 4 == 0 else .55), -24 if i % 4 == 0 else -31, .15, MU, .2) if i % 4 in (0, 2, 3) else None); (put(t, tom(), -18, 0, MU, .2) if i % 8 == 0 else None)
     strings(42.0, 48.2, ('A2', 'E3', 'C#4'), -24); H(48.42, ('E4',), -20); H(48.85, ('D#4',), -20); H(49.3, ('D4',), -19)
     H(50.92, ('A2', 'E3', 'G#3', 'C4', 'D#4'), -11); strings(50.92, 51.95, ('A2', 'D#3', 'G#3'), -19, 12)
-CALM = np.interp(tt, [0, 33.5, 36.2, 37.3, 38.6, 40.2, 42], [1, 1, .6, .12, .12, .5, 1])
+CALM = np.interp(tt, PM([0, 33.5, 36.2, 37.3, 38.6, 40.2, 42]), [1, 1, .6, .12, .12, .5, 1])

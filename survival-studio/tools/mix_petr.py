@@ -4,7 +4,10 @@ import subprocess, os, json, numpy as np
 from scipy.signal import butter, sosfiltfilt, sosfilt, fftconvolve
 H = os.path.normpath(os.path.dirname(os.path.abspath(__file__)) + '/..') + '/'; SR = 48000; EP = H + 'episodes/petr-1/'
 J = json.load(open(EP + 'words.json')); T = J['duration']; P = J['phrases']; NS = int(T * SR); g = np.random.default_rng(5); db = lambda v: 10 ** (v / 20); tt = np.arange(NS) / SR
-W = lambda ph, k=0: [w for w in J['words'] if w['phrase'] == ph][k]['start']
+W = lambda ph, k=0: [w for w in json.load(open(EP + 'words_base.json'))['words'] if w['phrase'] == ph][k]['start']
+# события sfx.py записаны в секундах анимации; warp.json переводит их в секунды нынешнего диктора
+AW = np.array(json.load(open(EP + 'warp.json'))); PM = lambda t: np.interp(t, AW[:, 0], AW[:, 1]) + np.maximum(0, np.asarray(t) - AW[-1, 0])
+SEC = np.array([0, 14.1, 20, 20.95, 21.7, 22.58, 23.64, 27.02, 28.3, 33.7, 36.3, 42, 48.2, 48.42, 48.85, 49.3, 50.92, AW[-1, 0]]); MM = lambda t: np.interp(t, SEC, PM(SEC))   # музыка: темп ровный внутри раздела
 def bp(x, lo=None, hi=None, o=2):
     if lo: x = sosfiltfilt(butter(o, lo, 'high', fs=SR, output='sos'), x, axis=0)
     if hi: x = sosfiltfilt(butter(o, hi, 'low', fs=SR, output='sos'), x, axis=0)
@@ -15,6 +18,7 @@ YARD = ir(.9, .14, 250, 5500, 2)
 def rev(x, I, k): x = x if x.ndim == 2 else np.stack([x, x], 1); return x + k * np.stack([fftconvolve(x[:, c], I[:, c])[:len(x)] for c in (0, 1)], 1)
 FX = np.zeros((NS + 4 * SR, 2)); MU = np.zeros_like(FX)
 def put(t, x, lv, pan=0., bus=None, room=.18):
+    t = float(PM(t) if bus is None else MM(t))
     x = np.asarray(x, float); x = x / (np.abs(x).max() + 1e-9) * db(lv); n = min(len(x), int(.02 * SR)); x = x.copy(); x[:int(.002 * SR)] *= np.linspace(0, 1, int(.002 * SR)); x[-n:] *= np.linspace(1, 0, n)
     y = np.stack([x * (1 - max(0, pan)), x * (1 + min(0, pan))], 1); y = rev(np.pad(y, ((0, int(.5 * SR)), (0, 0))), YARD, room) if room else y
     i = max(0, int(t * SR)); b = FX if bus is None else bus; m = min(len(y), len(b) - i); b[i:i + m] += y[:m]

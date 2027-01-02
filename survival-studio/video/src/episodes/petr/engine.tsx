@@ -1,6 +1,7 @@
 import React from "react";
 import { interpolate, useCurrentFrame } from "remotion";
 import data from "../../captions/petr1.words.json";
+import warp from "../../captions/petr1.warp.json";
 import { clamp, lerp, outB, wob } from "./lib";
 import type { Mouth } from "./Face";
 
@@ -10,6 +11,10 @@ export type Wd = { word: string; who: "N" | "C" | "P"; phrase: number; start: nu
 export const WORDS = (data as { words: Wd[] }).words;
 export const PHR = (data as { phrases: { who: string; text: string; start: number; end: number }[] }).phrases;
 export const DUR = (data as { duration: number }).duration;
+/* Карта времени: планы нарисованы в секундах первого диктора (words_base.json), слова и монтаж — в секундах нынешнего. */
+const AW = warp as [number, number][], mp = (x: number, a: 0 | 1, b: 0 | 1) => { let i = AW.findIndex((q) => q[a] > x); if (i < 0) i = AW.length - 1; i = Math.max(1, i); const p = AW[i - 1], q = AW[i]; return p[b] + ((x - p[a]) / Math.max(1e-6, q[a] - p[a])) * (q[b] - p[b]); };
+/** кадр анимации → кадр ролика и обратно */
+export const toFilm = (f: number) => mp(f / FPS, 0, 1) * FPS, toAnim = (f: number) => mp(f / FPS, 1, 0) * FPS;
 
 /* Губы: буквы раскладываются по длине слова, гласная открывает рот, м/б/п смыкают */
 const V: Record<string, [number, number]> = { а: [0.95, 1.05], я: [0.85, 1.05], о: [0.72, 0.72], ё: [0.7, 0.74], у: [0.4, 0.52], ю: [0.4, 0.56], е: [0.55, 1.08], э: [0.6, 1.08], и: [0.36, 1.18], ы: [0.42, 1.1], м: [0, 0.9], б: [0, 0.9], п: [0, 0.9], ф: [0.1, 0.95], в: [0.12, 0.95] };
@@ -18,7 +23,7 @@ WORDS.forEach((w) => { const L = w.word.toLowerCase().replace(/[^а-яё]/g, "")
 Object.values(SEQ).forEach((a) => a.sort((p, q) => p.t - q.t));
 export const talk = (who: "C" | "P", f: number, loud = 1): Mouth => {
   const at = (t: number) => { const a = SEQ[who]; let i = a.findIndex((q) => q.t > t); if (i <= 0) return { o: 0, w: 0.95 }; const p = a[i - 1], q = a[i]; if (q.t - p.t > 0.4) return { o: 0, w: 0.95 }; const k = (t - p.t) / Math.max(1e-3, q.t - p.t), e = k * k * (3 - 2 * k); return { o: lerp(p.o, q.o, e), w: lerp(p.w, q.w, e) }; };
-  const t = f / FPS + 0.03, a = at(t - 0.033), b = at(t), c = at(t + 0.033);
+  const t = toFilm(f) / FPS + 0.03, a = at(t - 0.033), b = at(t), c = at(t + 0.033);
   return { open: ((a.o + 2 * b.o + c.o) / 4) * loud, w: (a.w + 2 * b.w + c.w) / 4 };
 };
 export const speaking = (who: string, f: number) => PHR.some((p) => p.who === who && f >= F(p.start) - 1 && f <= F(p.end) + 1);

@@ -7,7 +7,7 @@ import { Decree, Lock } from "./Props";
 import { Breath, City, Drift, Gate, Ground, Sky, Snow } from "./Bg";
 import { Giant, GUN, HOLD, Icicle, NO, Puff, REST, S, Shad } from "./Common";
 import * as Q from "./Shots2";
-import { breathe, Cam, DUR, F, hit, punch, Subs, talk, walk } from "./engine";
+import { breathe, Cam, DUR, F, hit, punch, Subs, talk, toAnim, toFilm, walk } from "./engine";
 
 /* «Часовой Петра Первого». f — кадр внутри плана, g — общий кадр. */
 const S01: S = ({ f, g }) => { const gx = ip(f, [14, 19], [-0.1, 0.75]), yaw = ip(f, [18, 30], [-0.12, 0.5]), sh = ip(f, [0, 44], [640, 70], outC), fear = ip(f, [22, 32], [0, 1]);
@@ -49,13 +49,13 @@ const S10: S = ({ f, g }) => { const sh = wob(f, 2.4) * 4;
 
 export const SHOTS: [number, S][] = [[0, S01], [1.58, S02], [3.58, S03], [4.72, S04], [5.87, S05], [7.14, S06], [8.27, S07], [9.64, S08], [11.24, S09], [12.32, S10],
   [14.1, Q.S11], [15.12, Q.S12], [16.44, Q.S13], [17.5, Q.S14], [18.78, Q.S15], [20.02, Q.S16], [20.9, Q.S17], [21.66, Q.S18], [22.56, Q.S19], [23.24, Q.S19b], [23.64, Q.S20], [24.62, Q.S21], [25.84, Q.S22], [27.02, Q.S23b], [28.24, Q.S24], [30.1, Q.S25], [31.22, Q.S25b], [32.54, Q.S26], [33.76, Q.S27], [35.02, Q.S28], [36.26, Q.S29], [37.72, Q.S30], [38.58, Q.S31], [40.28, Q.S32], [40.48, Q.S33], [42.4, Q.S34], [44.04, Q.S35], [45.9, Q.S36], [46.84, Q.S37], [48.3, Q.S38], [49.54, Q.S39], [50.46, Q.S40]];
-export const CUTS = SHOTS.map((s) => F(s[0]));
+export const CUTS = SHOTS.map((s) => Math.round(toFilm(F(s[0]))));
 /** в тишине снег почти замирает, после удара снова идёт */
-const snowT = (g: number) => { const a = F(37.5), b = F(40.4); return g < a ? g : g < b ? a + (g - a) * 0.14 : a + (b - a) * 0.14 + (g - b); };
+const snowT = (g: number) => { const a = toFilm(F(37.5)), b = toFilm(F(40.4)); return g < a ? g : g < b ? a + (g - a) * 0.14 : a + (b - a) * 0.14 + (g - b); };
 export const PETR1_FRAMES = F(DUR);
 export const Petr1: React.FC<{ withAudio: boolean }> = ({ withAudio }) => {
-  useFonts(); const g = useCurrentFrame(); let i = CUTS.length - 1; while (i > 0 && g < CUTS[i]) i--; const Sh = SHOTS[i][1];
-  return <AbsoluteFill style={{ backgroundColor: "#183a74" }}><svg viewBox="0 0 1080 1920" width={1080} height={1920}><Defs /><Sh f={g - CUTS[i]} g={g} /><Snow f={snowT(g)} /></svg>
-    <AbsoluteFill style={{ background: "radial-gradient(ellipse 75% 62% at 50% 46%, rgba(0,0,0,0) 60%, rgba(10,8,30,.42) 100%)" }} />{(g < F(40.28) || g >= F(40.48)) && <Subs cuts={CUTS} />}{withAudio && <Audio src={staticFile("petr/mix.wav")} />}</AbsoluteFill>;
+  useFonts(); const g = useCurrentFrame(); let i = CUTS.length - 1; while (i > 0 && g < CUTS[i]) i--; const Sh = SHOTS[i][1], A = toAnim(g), t0 = F(SHOTS[i][0]);
+  return <AbsoluteFill style={{ backgroundColor: "#183a74" }}><svg viewBox="0 0 1080 1920" width={1080} height={1920}><Defs /><Sh f={Math.max(0, A - t0)} g={A} /><Snow f={snowT(g)} /></svg>
+    <AbsoluteFill style={{ background: "radial-gradient(ellipse 75% 62% at 50% 46%, rgba(0,0,0,0) 60%, rgba(10,8,30,.42) 100%)" }} />{SHOTS[i][1] !== Q.S32 && <Subs cuts={CUTS} />}{withAudio && <Audio src={staticFile("petr/mix.wav")} />}</AbsoluteFill>;
 };
 void interpolate; void clamp; void Ground;

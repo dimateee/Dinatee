@@ -1,227 +1,227 @@
 {
- "duration": 51.946,
+ "duration": 53.845,
  "phrases": [
   {
    "who": "N",
    "text": "Ты — часовой Петра Первого!",
    "start": 0.0,
-   "end": 1.53
+   "end": 2.05
   },
   {
    "who": "N",
    "text": "Пустишь чужого — казнь!",
-   "start": 1.65,
-   "end": 3.29
+   "start": 2.17,
+   "end": 3.93
   },
   {
    "who": "N",
    "text": "Мороз трещит.",
-   "start": 3.64,
-   "end": 4.66
+   "start": 4.28,
+   "end": 5.32
   },
   {
    "who": "N",
    "text": "Ворота на замке.",
-   "start": 4.78,
-   "end": 5.81
+   "start": 5.44,
+   "end": 6.57
   },
   {
    "who": "N",
    "text": "Скрипит снег.",
-   "start": 5.93,
-   "end": 6.91
+   "start": 6.69,
+   "end": 7.78
   },
   {
    "who": "N",
    "text": "Идёт великан.",
-   "start": 7.21,
-   "end": 8.21
+   "start": 8.08,
+   "end": 9.22
   },
   {
    "who": "N",
    "text": "Лицо замотано.",
-   "start": 8.35,
-   "end": 9.5
+   "start": 9.36,
+   "end": 10.54
   },
   {
    "who": "C",
    "text": "Стой!",
-   "start": 9.72,
-   "end": 10.31
+   "start": 10.76,
+   "end": 11.47
   },
   {
    "who": "C",
    "text": "Пароль?",
-   "start": 10.49,
-   "end": 11.02
+   "start": 11.65,
+   "end": 12.32
   },
   {
    "who": "P",
    "text": "Забыл!",
-   "start": 11.32,
-   "end": 12.175
+   "start": 12.62,
+   "end": 13.53
   },
   {
    "who": "P",
    "text": "Открывай, замёрз!",
-   "start": 12.395,
-   "end": 13.935
+   "start": 13.75,
+   "end": 15.27
   },
   {
    "who": "N",
    "text": "Он шагнул.",
-   "start": 14.215,
-   "end": 15.055
+   "start": 15.55,
+   "end": 16.35
   },
   {
    "who": "N",
    "text": "Ты вскинул ружьё.",
-   "start": 15.175,
-   "end": 16.335
+   "start": 16.47,
+   "end": 17.58
   },
   {
    "who": "C",
    "text": "Ещё шаг — стреляю!",
-   "start": 16.485,
-   "end": 18.455
+   "start": 17.73,
+   "end": 19.39
   },
   {
    "who": "N",
    "text": "Он тянет шарф.",
-   "start": 18.855,
-   "end": 19.9
+   "start": 19.79,
+   "end": 20.73
   },
   {
    "who": "N",
    "text": "Рывок!",
-   "start": 20.08,
-   "end": 20.705
+   "start": 20.91,
+   "end": 21.54
   },
   {
    "who": "N",
    "text": "Усы.",
-   "start": 20.985,
-   "end": 21.56
+   "start": 21.82,
+   "end": 22.415
   },
   {
    "who": "N",
    "text": "Глаза.",
-   "start": 21.72,
-   "end": 22.43
+   "start": 22.575,
+   "end": 23.335
   },
   {
    "who": "N",
    "text": "Царь?!",
-   "start": 22.63,
-   "end": 23.21
+   "start": 23.535,
+   "end": 24.225
   },
   {
    "who": "N",
    "text": "Руки дрожат.",
-   "start": 23.66,
-   "end": 24.53
+   "start": 24.675,
+   "end": 25.595
   },
   {
    "who": "N",
    "text": "Зубы стучат.",
-   "start": 24.65,
-   "end": 25.64
+   "start": 25.715,
+   "end": 26.745
   },
   {
    "who": "P",
    "text": "Узнал?",
-   "start": 25.89,
-   "end": 26.78
+   "start": 26.995,
+   "end": 27.805
   },
   {
    "who": "P",
    "text": "Открывай!",
-   "start": 27.06,
-   "end": 28.01
+   "start": 28.085,
+   "end": 29.035
   },
   {
    "who": "N",
    "text": "Пустишь — нарушил приказ.",
-   "start": 28.31,
-   "end": 30.02
+   "start": 29.335,
+   "end": 31.155
   },
   {
    "who": "N",
    "text": "Не пустишь — отказал царю.",
-   "start": 30.18,
-   "end": 32.26
+   "start": 31.315,
+   "end": 33.465
   },
   {
    "who": "N",
    "text": "Царь идёт на штык.",
-   "start": 32.58,
-   "end": 33.62
+   "start": 33.785,
+   "end": 34.875
   },
   {
    "who": "N",
    "text": "Ты закрыл глаза.",
-   "start": 33.82,
-   "end": 34.77
+   "start": 35.075,
+   "end": 36.135
   },
   {
    "who": "C",
    "text": "Без пароля…",
-   "start": 35.12,
-   "end": 36.09
+   "start": 36.485,
+   "end": 37.62
   },
   {
    "who": "C",
    "text": "не пущу!",
-   "start": 36.37,
-   "end": 37.491
+   "start": 37.9,
+   "end": 38.98
   },
   {
    "who": "N",
    "text": "Пётр поднял руку…",
-   "start": 38.641,
-   "end": 39.801
+   "start": 40.13,
+   "end": 41.37
   },
   {
    "who": "N",
    "text": "И хлопнул тебя по плечу!",
-   "start": 40.351,
-   "end": 42.171
+   "start": 41.92,
+   "end": 43.69
   },
   {
    "who": "P",
    "text": "Кто царя не пустил —",
-   "start": 42.451,
-   "end": 43.961
+   "start": 43.97,
+   "end": 45.48
   },
   {
    "who": "P",
    "text": "тот и врага не пустит!",
-   "start": 44.061,
-   "end": 45.631
+   "start": 45.58,
+   "end": 47.07
   },
   {
    "who": "N",
    "text": "Ты выдохнул.",
-   "start": 45.981,
-   "end": 46.681
+   "start": 47.42,
+   "end": 48.255
   },
   {
    "who": "N",
    "text": "Открыл ворота.",
-   "start": 46.861,
-   "end": 47.761
+   "start": 48.435,
+   "end": 49.455
   },
   {
    "who": "P",
    "text": "А пароль-то…",
-   "start": 48.361,
-   "end": 49.291
+   "start": 50.055,
+   "end": 50.965
   },
   {
    "who": "P",
    "text": "я не сказал!",
-   "start": 49.591,
-   "end": 50.446
+   "start": 51.265,
+   "end": 52.345
   }
  ],
  "words": [
@@ -230,616 +230,616 @@
    "who": "N",
    "phrase": 0,
    "start": 0.03,
-   "end": 0.15
+   "end": 0.21
   },
   {
    "word": "часовой",
    "who": "N",
    "phrase": 0,
-   "start": 0.29,
-   "end": 0.65
+   "start": 0.54,
+   "end": 1.0
   },
   {
    "word": "Петра",
    "who": "N",
    "phrase": 0,
-   "start": 0.65,
-   "end": 0.93
+   "start": 1.0,
+   "end": 1.32
   },
   {
    "word": "Первого!",
    "who": "N",
    "phrase": 0,
-   "start": 0.93,
-   "end": 1.47
+   "start": 1.32,
+   "end": 1.99
   },
   {
    "word": "Пустишь",
    "who": "N",
    "phrase": 1,
-   "start": 1.68,
-   "end": 2.015
+   "start": 2.2,
+   "end": 2.545
   },
   {
    "word": "чужого —",
    "who": "N",
    "phrase": 1,
-   "start": 2.015,
-   "end": 2.475
+   "start": 2.545,
+   "end": 3.065
   },
   {
    "word": "казнь!",
    "who": "N",
    "phrase": 1,
-   "start": 2.675,
-   "end": 3.23
+   "start": 3.34,
+   "end": 3.87
   },
   {
    "word": "Мороз",
    "who": "N",
    "phrase": 2,
-   "start": 3.67,
-   "end": 4.0
+   "start": 4.31,
+   "end": 4.695
   },
   {
    "word": "трещит.",
    "who": "N",
    "phrase": 2,
-   "start": 4.0,
-   "end": 4.6
+   "start": 4.695,
+   "end": 5.26
   },
   {
    "word": "Ворота",
    "who": "N",
    "phrase": 3,
-   "start": 4.81,
-   "end": 5.16
+   "start": 5.47,
+   "end": 5.84
   },
   {
    "word": "на",
    "who": "N",
    "phrase": 3,
-   "start": 5.16,
-   "end": 5.3
+   "start": 5.84,
+   "end": 5.96
   },
   {
    "word": "замке.",
    "who": "N",
    "phrase": 3,
-   "start": 5.3,
-   "end": 5.75
+   "start": 5.96,
+   "end": 6.51
   },
   {
    "word": "Скрипит",
    "who": "N",
    "phrase": 4,
-   "start": 5.96,
-   "end": 6.4
+   "start": 6.72,
+   "end": 7.19
   },
   {
    "word": "снег.",
    "who": "N",
    "phrase": 4,
-   "start": 6.4,
-   "end": 6.85
+   "start": 7.19,
+   "end": 7.72
   },
   {
    "word": "Идёт",
    "who": "N",
    "phrase": 5,
-   "start": 7.24,
-   "end": 7.545
+   "start": 8.11,
+   "end": 8.45
   },
   {
    "word": "великан.",
    "who": "N",
    "phrase": 5,
-   "start": 7.545,
-   "end": 8.15
+   "start": 8.45,
+   "end": 9.16
   },
   {
    "word": "Лицо",
    "who": "N",
    "phrase": 6,
-   "start": 8.38,
-   "end": 8.72
+   "start": 9.39,
+   "end": 9.76
   },
   {
    "word": "замотано.",
    "who": "N",
    "phrase": 6,
-   "start": 8.72,
-   "end": 9.44
+   "start": 9.76,
+   "end": 10.48
   },
   {
    "word": "Стой!",
    "who": "C",
    "phrase": 7,
-   "start": 9.75,
-   "end": 10.25
+   "start": 10.79,
+   "end": 11.41
   },
   {
    "word": "Пароль?",
    "who": "C",
    "phrase": 8,
-   "start": 10.52,
-   "end": 10.96
+   "start": 11.68,
+   "end": 12.26
   },
   {
    "word": "Забыл!",
    "who": "P",
    "phrase": 9,
-   "start": 11.35,
-   "end": 12.115
+   "start": 12.65,
+   "end": 13.47
   },
   {
    "word": "Открывай,",
    "who": "P",
    "phrase": 10,
-   "start": 12.425,
-   "end": 13.03
+   "start": 13.78,
+   "end": 14.415
   },
   {
    "word": "замёрз!",
    "who": "P",
    "phrase": 10,
-   "start": 13.03,
-   "end": 13.875
+   "start": 14.555,
+   "end": 15.21
   },
   {
    "word": "Он",
    "who": "N",
    "phrase": 11,
-   "start": 14.245,
-   "end": 14.4
+   "start": 15.58,
+   "end": 15.685
   },
   {
    "word": "шагнул.",
    "who": "N",
    "phrase": 11,
-   "start": 14.4,
-   "end": 14.995
+   "start": 15.685,
+   "end": 16.29
   },
   {
    "word": "Ты",
    "who": "N",
    "phrase": 12,
-   "start": 15.205,
-   "end": 15.31
+   "start": 16.5,
+   "end": 16.57
   },
   {
    "word": "вскинул",
    "who": "N",
    "phrase": 12,
-   "start": 15.31,
-   "end": 15.65
+   "start": 16.57,
+   "end": 16.95
   },
   {
    "word": "ружьё.",
    "who": "N",
    "phrase": 12,
-   "start": 15.65,
-   "end": 16.275
+   "start": 16.95,
+   "end": 17.52
   },
   {
    "word": "Ещё",
    "who": "C",
    "phrase": 13,
-   "start": 16.515,
-   "end": 16.915
+   "start": 17.76,
+   "end": 18.13
   },
   {
    "word": "шаг —",
    "who": "C",
    "phrase": 13,
-   "start": 16.915,
-   "end": 17.435
+   "start": 18.13,
+   "end": 18.49
   },
   {
    "word": "стреляю!",
    "who": "C",
    "phrase": 13,
-   "start": 17.575,
-   "end": 18.395
+   "start": 18.61,
+   "end": 19.33
   },
   {
    "word": "Он",
    "who": "N",
    "phrase": 14,
-   "start": 18.885,
-   "end": 19.06
+   "start": 19.82,
+   "end": 19.925
   },
   {
    "word": "тянет",
    "who": "N",
    "phrase": 14,
-   "start": 19.06,
-   "end": 19.4
+   "start": 19.925,
+   "end": 20.225
   },
   {
    "word": "шарф.",
    "who": "N",
    "phrase": 14,
-   "start": 19.4,
-   "end": 19.84
+   "start": 20.225,
+   "end": 20.67
   },
   {
    "word": "Рывок!",
    "who": "N",
    "phrase": 15,
-   "start": 20.11,
-   "end": 20.645
+   "start": 20.94,
+   "end": 21.48
   },
   {
    "word": "Усы.",
    "who": "N",
    "phrase": 16,
-   "start": 21.015,
-   "end": 21.5
+   "start": 21.85,
+   "end": 22.355
   },
   {
    "word": "Глаза.",
    "who": "N",
    "phrase": 17,
-   "start": 21.75,
-   "end": 22.37
+   "start": 22.605,
+   "end": 23.275
   },
   {
    "word": "Царь?!",
    "who": "N",
    "phrase": 18,
-   "start": 22.66,
-   "end": 23.15
+   "start": 23.565,
+   "end": 24.165
   },
   {
    "word": "Руки",
    "who": "N",
    "phrase": 19,
-   "start": 23.69,
-   "end": 23.93
+   "start": 24.705,
+   "end": 24.98
   },
   {
    "word": "дрожат.",
    "who": "N",
    "phrase": 19,
-   "start": 23.93,
-   "end": 24.47
+   "start": 24.98,
+   "end": 25.535
   },
   {
    "word": "Зубы",
    "who": "N",
    "phrase": 20,
-   "start": 24.68,
-   "end": 25.065
+   "start": 25.745,
+   "end": 26.13
   },
   {
    "word": "стучат.",
    "who": "N",
    "phrase": 20,
-   "start": 25.065,
-   "end": 25.58
+   "start": 26.13,
+   "end": 26.685
   },
   {
    "word": "Узнал?",
    "who": "P",
    "phrase": 21,
-   "start": 25.92,
-   "end": 26.72
+   "start": 27.025,
+   "end": 27.745
   },
   {
    "word": "Открывай!",
    "who": "P",
    "phrase": 22,
-   "start": 27.09,
-   "end": 27.95
+   "start": 28.115,
+   "end": 28.975
   },
   {
    "word": "Пустишь —",
    "who": "N",
    "phrase": 23,
-   "start": 28.34,
-   "end": 28.815
+   "start": 29.365,
+   "end": 29.875
   },
   {
    "word": "нарушил",
    "who": "N",
    "phrase": 23,
-   "start": 29.075,
-   "end": 29.435
+   "start": 29.985,
+   "end": 30.495
   },
   {
    "word": "приказ.",
    "who": "N",
    "phrase": 23,
-   "start": 29.435,
-   "end": 29.96
+   "start": 30.495,
+   "end": 31.095
   },
   {
    "word": "Не",
    "who": "N",
    "phrase": 24,
-   "start": 30.21,
-   "end": 30.37
+   "start": 31.345,
+   "end": 31.5
   },
   {
    "word": "пустишь —",
    "who": "N",
    "phrase": 24,
-   "start": 30.37,
-   "end": 30.95
+   "start": 31.5,
+   "end": 32.04
   },
   {
    "word": "отказал",
    "who": "N",
    "phrase": 24,
-   "start": 31.27,
-   "end": 31.77
+   "start": 32.265,
+   "end": 32.84
   },
   {
    "word": "царю.",
    "who": "N",
    "phrase": 24,
-   "start": 31.77,
-   "end": 32.2
+   "start": 32.84,
+   "end": 33.405
   },
   {
    "word": "Царь",
    "who": "N",
    "phrase": 25,
-   "start": 32.61,
-   "end": 32.87
+   "start": 33.815,
+   "end": 34.12
   },
   {
    "word": "идёт",
    "who": "N",
    "phrase": 25,
-   "start": 32.87,
-   "end": 33.05
+   "start": 34.12,
+   "end": 34.26
   },
   {
    "word": "на",
    "who": "N",
    "phrase": 25,
-   "start": 33.05,
-   "end": 33.21
+   "start": 34.26,
+   "end": 34.4
   },
   {
    "word": "штык.",
    "who": "N",
    "phrase": 25,
-   "start": 33.21,
-   "end": 33.56
+   "start": 34.4,
+   "end": 34.815
   },
   {
    "word": "Ты",
    "who": "N",
    "phrase": 26,
-   "start": 33.85,
-   "end": 33.94
+   "start": 35.105,
+   "end": 35.155
   },
   {
    "word": "закрыл",
    "who": "N",
    "phrase": 26,
-   "start": 33.94,
-   "end": 34.26
+   "start": 35.155,
+   "end": 35.515
   },
   {
    "word": "глаза.",
    "who": "N",
    "phrase": 26,
-   "start": 34.26,
-   "end": 34.71
+   "start": 35.515,
+   "end": 36.075
   },
   {
    "word": "Без",
    "who": "C",
    "phrase": 27,
-   "start": 35.15,
-   "end": 35.48
+   "start": 36.515,
+   "end": 36.83
   },
   {
    "word": "пароля…",
    "who": "C",
    "phrase": 27,
-   "start": 35.48,
-   "end": 36.03
+   "start": 36.83,
+   "end": 37.56
   },
   {
    "word": "не",
    "who": "C",
    "phrase": 28,
-   "start": 36.4,
-   "end": 36.735
+   "start": 37.93,
+   "end": 38.13
   },
   {
    "word": "пущу!",
    "who": "C",
    "phrase": 28,
-   "start": 36.735,
-   "end": 37.431
+   "start": 38.13,
+   "end": 38.92
   },
   {
    "word": "Пётр",
    "who": "N",
    "phrase": 29,
-   "start": 38.671,
-   "end": 38.926
+   "start": 40.16,
+   "end": 40.42
   },
   {
    "word": "поднял",
    "who": "N",
    "phrase": 29,
-   "start": 38.926,
-   "end": 39.326
+   "start": 40.42,
+   "end": 40.82
   },
   {
    "word": "руку…",
    "who": "N",
    "phrase": 29,
-   "start": 39.326,
-   "end": 39.741
+   "start": 40.82,
+   "end": 41.31
   },
   {
    "word": "И",
    "who": "N",
    "phrase": 30,
-   "start": 40.381,
-   "end": 40.501
+   "start": 41.95,
+   "end": 42.08
   },
   {
    "word": "хлопнул",
    "who": "N",
    "phrase": 30,
-   "start": 40.501,
-   "end": 41.041
+   "start": 42.08,
+   "end": 42.64
   },
   {
    "word": "тебя",
    "who": "N",
    "phrase": 30,
-   "start": 41.041,
-   "end": 41.341
+   "start": 42.64,
+   "end": 42.86
   },
   {
    "word": "по",
    "who": "N",
    "phrase": 30,
-   "start": 41.341,
-   "end": 41.561
+   "start": 42.86,
+   "end": 43.04
   },
   {
    "word": "плечу!",
    "who": "N",
    "phrase": 30,
-   "start": 41.561,
-   "end": 42.111
+   "start": 43.04,
+   "end": 43.63
   },
   {
    "word": "Кто",
    "who": "P",
    "phrase": 31,
-   "start": 42.481,
-   "end": 42.641
+   "start": 44.0,
+   "end": 44.19
   },
   {
    "word": "царя",
    "who": "P",
    "phrase": 31,
-   "start": 42.641,
-   "end": 43.101
+   "start": 44.19,
+   "end": 44.65
   },
   {
    "word": "не",
    "who": "P",
    "phrase": 31,
-   "start": 43.101,
-   "end": 43.201
+   "start": 44.65,
+   "end": 44.77
   },
   {
    "word": "пустил —",
    "who": "P",
    "phrase": 31,
-   "start": 43.201,
-   "end": 43.901
+   "start": 44.77,
+   "end": 45.42
   },
   {
    "word": "тот",
    "who": "P",
    "phrase": 32,
-   "start": 44.091,
-   "end": 44.206
+   "start": 45.61,
+   "end": 45.685
   },
   {
    "word": "и",
    "who": "P",
    "phrase": 32,
-   "start": 44.206,
-   "end": 44.426
+   "start": 45.685,
+   "end": 45.845
   },
   {
    "word": "врага",
    "who": "P",
    "phrase": 32,
-   "start": 44.426,
-   "end": 44.866
+   "start": 45.845,
+   "end": 46.325
   },
   {
    "word": "не",
    "who": "P",
    "phrase": 32,
-   "start": 44.866,
-   "end": 44.966
+   "start": 46.325,
+   "end": 46.425
   },
   {
    "word": "пустит!",
    "who": "P",
    "phrase": 32,
-   "start": 44.966,
-   "end": 45.571
+   "start": 46.425,
+   "end": 47.01
   },
   {
    "word": "Ты",
    "who": "N",
    "phrase": 33,
-   "start": 46.011,
-   "end": 46.096
+   "start": 47.45,
+   "end": 47.525
   },
   {
    "word": "выдохнул.",
    "who": "N",
    "phrase": 33,
-   "start": 46.096,
-   "end": 46.621
+   "start": 47.525,
+   "end": 48.195
   },
   {
    "word": "Открыл",
    "who": "N",
    "phrase": 34,
-   "start": 46.891,
-   "end": 47.231
+   "start": 48.465,
+   "end": 48.845
   },
   {
    "word": "ворота.",
    "who": "N",
    "phrase": 34,
-   "start": 47.231,
-   "end": 47.701
+   "start": 48.845,
+   "end": 49.395
   },
   {
    "word": "А",
    "who": "P",
    "phrase": 35,
-   "start": 48.391,
-   "end": 48.526
+   "start": 50.085,
+   "end": 50.2
   },
   {
    "word": "пароль-то…",
    "who": "P",
    "phrase": 35,
-   "start": 48.526,
-   "end": 49.231
+   "start": 50.2,
+   "end": 50.905
   },
   {
    "word": "я",
    "who": "P",
    "phrase": 36,
-   "start": 49.621,
-   "end": 49.746
+   "start": 51.295,
+   "end": 51.45
   },
   {
    "word": "не",
    "who": "P",
    "phrase": 36,
-   "start": 49.746,
-   "end": 49.886
+   "start": 51.45,
+   "end": 51.57
   },
   {
    "word": "сказал!",
    "who": "P",
    "phrase": 36,
-   "start": 49.886,
-   "end": 50.386
+   "start": 51.57,
+   "end": 52.285
   }
  ]
 }
