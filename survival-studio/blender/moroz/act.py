@@ -28,7 +28,9 @@ def perform(av, sh, clip_, ct, root, rz=0, fn=None, speed=1.0, still=True):
     if getattr(p, 'miss', 0) > .004: print(f"QA {av['name']}: рука не дотянулась на {p.miss*100:.1f} см", flush=True)
     return p
 def eyes(p, target, w=1.0, lim=27):
-    fw = p.facing()
+    fw = p.facing(); hd = p.W['Bip01 Head']@p.rest['Bip01 Head'].inverted()
+    for s in 'LR':
+        for k in p.sub[f'Bip01 {s}Eye']: p.W[k] = hd@p.rest[k]   # сброс: второй вызов за кадр не удваивает поворот
     for s in 'LR': d = (Vector(target)-p.pos(f'{s}Eye')).normalized(); q = pose.quat_between(fw, d); p.rot(f'{s}Eye', Quaternion(q.axis, min(q.angle, math.radians(lim))*w))
 def gaze(p, t, G, H=None, lag_=.13, hw=.85):
     """Сначала глаза (G), голова догоняет (H или та же точка с опозданием)."""
@@ -113,9 +115,13 @@ def stool(loc):
 def night(D_, k=1.0):
     """Ночь в квартире: лунный свет из комнаты, слабый холодный отсвет в прихожей."""
     c = (.40, .57, 1); N = [light('AREA', (-.45, 1.2, 2.45), 3.2*k, c, .9, target=(.05, 1.0, 0)), light('AREA', (-1.5, 4.3, 2.3), 9*k, c, .8, target=(-.3, 5.2, .9)), light('AREA', (-1.2, 6.0, 2.35), 16*k, c, .5, target=(-.45, 6.8, 1.1)), light('AREA', (.35, 3.3, 2.35), 9*k, c, .6, target=(.1, 1.0, .9))]; D_['night'] = N; return N
+def soft_shadow():
+    """Тень ступни в щели: плотная середина, края тают."""
+    m = bpy.data.materials.new('blk'); m.use_nodes = True; n = m.node_tree; n.nodes.clear(); N_ = n.nodes.new; L_ = n.links.new; tc = N_('ShaderNodeTexCoord'); sx = N_('ShaderNodeSeparateXYZ'); L_(tc.outputs['Generated'], sx.inputs[0]); a = N_('ShaderNodeMath'); a.operation = 'SUBTRACT'; a.inputs[1].default_value = .5; L_(sx.outputs[0], a.inputs[0]); b = N_('ShaderNodeMath'); b.operation = 'ABSOLUTE'; L_(a.outputs[0], b.inputs[0]); mr = N_('ShaderNodeMapRange'); mr.interpolation_type = 'SMOOTHSTEP'; L_(b.outputs[0], mr.inputs[0]); mr.inputs[1].default_value = .18; mr.inputs[2].default_value = .48; mr.inputs[3].default_value = 1; mr.inputs[4].default_value = 0
+    t = N_('ShaderNodeBsdfTransparent'); d = N_('ShaderNodeBsdfDiffuse'); d.inputs[0].default_value = (.004, .004, .005, 1); mx = N_('ShaderNodeMixShader'); iv = N_('ShaderNodeMath'); iv.operation = 'SUBTRACT'; iv.inputs[0].default_value = 1; L_(mr.outputs[0], iv.inputs[1]); pw = N_('ShaderNodeMath'); pw.operation = 'POWER'; L_(iv.outputs[0], pw.inputs[0]); pw.inputs[1].default_value = 5; i2 = N_('ShaderNodeMath'); i2.operation = 'SUBTRACT'; i2.inputs[0].default_value = 1; L_(pw.outputs[0], i2.inputs[1]); L_(i2.outputs[0], mx.inputs[0]); L_(t.outputs[0], mx.inputs[1]); L_(d.outputs[0], mx.inputs[2]); o = N_('ShaderNodeOutputMaterial'); L_(mx.outputs[0], o.inputs[0]); return m
 def slit(k=1.0):
     """Свет площадки: щель под дверью, точка глазка и его луч."""
-    m = bsdf_mat('slit', (.6, .8, 1), .5, emit=(.66, .88, 1), estr=26*k); s = plane('slit', .86, .016, (0, .001, .0195), m, rot=(-math.pi/2, 0, 0)); bl = bsdf_mat('blk', (.002, .002, .002), 1); F = [box('ft', (.115, .006, .030), (x, .005, .020), bl) for x in (-.13, .12)]
+    m = bsdf_mat('slit', (.6, .8, 1), .5, emit=(.66, .88, 1), estr=26*k); s = plane('slit', .86, .016, (0, .001, .0195), m, rot=(-math.pi/2, 0, 0)); bl = soft_shadow(); F = [plane('ft', .17, .024, (x, .005, .0195), bl, rot=(-math.pi/2, 0, 0)) for x in (-.13, .12)]
     e = bsdf_mat('pin', (.7, .9, 1), .2, emit=(.75, .93, 1), estr=30*k); q = cyl('pin', .0075, .002, (0, .0295, EYE), e, rot=(math.pi/2, 0, 0)); b = shaft((0, .03, EYE), (.03, 1.25, 1.40), .006, .060, (.55, .78, 1), .55*k); return dict(mat=m, feet=F, pin=e, beam=b)
 def kitchen():
     """Кухня: холодильник с магнитами и табло, стол с мандаринами, окно, лампа над столом."""

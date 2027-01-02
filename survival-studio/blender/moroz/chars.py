@@ -105,6 +105,30 @@ def curves(name, P, R, mat):
     """P: [n, k, 3] точки прядей, R: [k] или [n,k] радиусы."""
     n, k, _ = P.shape; c = bpy.data.hair_curves.new(name); c.add_curves([k]*n); c.attributes['position'].data.foreach_set('vector', P.astype('f4').ravel()) if 'position' in c.attributes else c.position_data.foreach_set('vector', P.astype('f4').ravel())
     a = c.attributes.get('radius') or c.attributes.new('radius', 'FLOAT', 'POINT'); a.data.foreach_set('value', np.broadcast_to(R, (n, k)).astype('f4').ravel()); c.materials.append(mat); return link(bpy.data.objects.new(name, c))
+def rest_on(o, coat, lay=.018, base=.005, band=.034):
+    """Пряди ложатся на шубу: точки глубже поверхности выталкиваются наружу, у меховой полосы — выше ворса. Считается в каждом кадре."""
+    g = bpy.data.node_groups.new('rest_on', 'GeometryNodeTree'); g.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry'); g.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry'); L = g.links.new
+    def N(t, **k):
+        n = g.nodes.new(t)
+        for a, v in k.items(): setattr(n, a, v)
+        return n
+    def M(op, a, b=None, c=None, vec=False):
+        n = N('ShaderNodeVectorMath' if vec else 'ShaderNodeMath', operation=op)
+        for i, x in enumerate((a, b, c)):
+            if x is None: continue
+            if isinstance(x, (int, float)): n.inputs[i].default_value = x
+            else: L(x, n.inputs[i])
+        return n.outputs['Value'] if (vec and op == 'DOT_PRODUCT') else n.outputs[0]
+    gi, go = N('NodeGroupInput'), N('NodeGroupOutput'); ob = N('GeometryNodeObjectInfo', transform_space='RELATIVE'); ob.inputs['Object'].default_value = coat; geo = ob.outputs['Geometry']; pos = N('GeometryNodeInputPosition').outputs[0]
+    def near(dt, val):
+        s = N('GeometryNodeSampleNearestSurface', data_type=dt); L(geo, s.inputs['Mesh']); L(val, s.inputs['Value']); L(pos, s.inputs['Sample Position']); return s.outputs['Value']
+    sp = near('FLOAT_VECTOR', N('GeometryNodeInputPosition').outputs[0]); sn = near('FLOAT_VECTOR', N('GeometryNodeInputNormal').outputs[0]); na = N('GeometryNodeInputNamedAttribute', data_type='FLOAT'); na.inputs['Name'].default_value = 'fur'; fu = near('FLOAT', na.outputs['Attribute'])
+    sn = M('NORMALIZE', sn, vec=True); d = M('DOT_PRODUCT', M('SUBTRACT', pos, sp, vec=True), sn, vec=True); un = 1/o.matrix_world.to_scale().x
+    rv = N('FunctionNodeRandomValue', data_type='FLOAT'); ci = N('GeometryNodeCurveOfPoint'); L(ci.outputs['Curve Index'], rv.inputs['ID']); rnd = [x for x in rv.outputs if x.enabled and x.type == 'VALUE'][0]
+    mg = M('ADD', M('MULTIPLY_ADD', rnd, lay*un, base*un), M('MULTIPLY', fu, band*un)); pu = M('MAXIMUM', M('SUBTRACT', mg, d), 0.0); pu = M('MINIMUM', pu, .14*un)
+    sf = N('GeometryNodeSplineParameter').outputs['Factor']; mr = N('ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); L(sf, mr.inputs['Value']); mr.inputs['From Min'].default_value = .04; mr.inputs['From Max'].default_value = .38; pu = M('MULTIPLY', pu, mr.outputs[0])
+    sc = N('ShaderNodeVectorMath', operation='SCALE'); L(sn, sc.inputs[0]); L(pu, sc.inputs['Scale']); st = N('GeometryNodeSetPosition'); L(gi.outputs[0], st.inputs['Geometry']); L(sc.outputs[0], st.inputs['Offset']); L(st.outputs[0], go.inputs[0])
+    md = o.modifiers.new('rest', 'NODES'); md.node_group = g; md.show_viewport = False; return o   # только в рендере: сборка сцены не тормозит
 def cell_uv(o):
     """Развёртка «каждой грани своя клетка» — однозначная привязка волос к коже."""
     me = o.data
@@ -202,17 +226,17 @@ def hidden(av, s=True):
     for o in av['parts']: o.hide_render = s
 
 # ---------- Костя ----------
-def hair_k(av, n=38000):
+def hair_k(av, n=38000, nape=False):
     """Настоящие пряди вместо пластиковой причёски: корни — там, где на текстуре головы волосы."""
     from mathutils.bvhtree import BVHTree
-    o = av['mesh']; me = o.data; mw = o.matrix_world; nm = [m.name for m in me.materials]; rng = np.random.default_rng(3); cut(av, lambda c, m: 'opacity' not in m or (c.z < 1.72 and c.y < -.075)); me = o.data
+    o = av['mesh']; me = o.data; mw = o.matrix_world; nm = [m.name for m in me.materials]; rng = np.random.default_rng(4 if nape else 3); cut(av, lambda c, m: 'opacity' not in m or (c.z < 1.72 and c.y < -.075)); me = o.data
     P = np.array([(mw@Vector(c))[:] for c in co(me)]); me.calc_loop_triangles(); uvl = me.uv_layers[0].data; T, UV = [], []
     for t in me.loop_triangles:
         if 'head' in nm[t.material_index]: T.append(P[list(t.vertices)]); UV.append([uvl[l].uv[:] for l in t.loops])
     T, UV = np.array(T), np.array(UV); nr = np.cross(T[:, 1]-T[:, 0], T[:, 2]-T[:, 0]); ar = np.linalg.norm(nr, axis=1)+1e-12; nr /= ar[:, None]; bv = BVHTree.FromPolygons([tuple(p) for p in T.reshape(-1, 3)], [(3*i, 3*i+1, 3*i+2) for i in range(len(T))])
     im = next(x.image for m in me.materials if 'head' in m.name for x in m.node_tree.nodes if x.type == 'TEX_IMAGE' and '_color' in x.image.name.lower()); w, h = im.size; px = np.zeros(w*h*im.channels, 'f4'); im.pixels.foreach_get(px); px = px.reshape(h, w, im.channels)[:, :, :3].mean(-1)
     i = rng.choice(len(T), n*4, p=ar/ar.sum()); a, b = rng.random(n*4), rng.random(n*4); f = a+b > 1; a[f], b[f] = 1-a[f], 1-b[f]; L = lambda X: X[i, 0]+a[:, None]*(X[i, 1]-X[i, 0])+b[:, None]*(X[i, 2]-X[i, 0]); p, uv, nn = L(T), L(UV), nr[i]
-    lum = px[(uv[:, 1] % 1*h).astype(int).clip(0, h-1), (uv[:, 0] % 1*w).astype(int).clip(0, w-1)]; ok = (lum < .20) & (p[:, 2] > 1.655) & ~((p[:, 1] < -.07) & (p[:, 2] < 1.735)) & ~((p[:, 1] < -.035) & (p[:, 2] < 1.70)); p, nn = p[ok][:n], nn[ok][:n]; N = len(p); print('волос', N)
+    lum = px[(uv[:, 1] % 1*h).astype(int).clip(0, h-1), (uv[:, 0] % 1*w).astype(int).clip(0, w-1)]; ok = ((p[:, 1] > .015) & (p[:, 2] > 1.615) & (p[:, 2] < 1.78) & (lum < .50)) if nape else (lum < .20) & (p[:, 2] > 1.655) & ~((p[:, 1] < -.07) & (p[:, 2] < 1.735)) & ~((p[:, 1] < -.035) & (p[:, 2] < 1.70)); p, nn = p[ok][:n], nn[ok][:n]; N = len(p); print('волос', N)
     k = 9; W0 = np.array([.018, .055, 1.80]); fl = p-W0; fl -= nn*(fl*nn).sum(1, keepdims=True); fl /= np.linalg.norm(fl, axis=1, keepdims=True)+1e-6
     front = ss(.0, -.08, p[:, 1])*ss(1.74, 1.77, p[:, 2]); fl += front[:, None]*np.array([-1.1, -.15, .35]); side = ss(.045, .075, np.abs(p[:, 0])); fl += side[:, None]*np.array([0, .25, -.7]); fl /= np.linalg.norm(fl, axis=1, keepdims=True)
     nc = 420; cs = p[rng.choice(N, nc, replace=False)]; idx = np.argmin(((p[:, None]-cs[None])**2).sum(-1), 1); cd = rng.normal(0, .24, (nc, 3)); cl = rng.uniform(.7, 1.3, nc); fl = fl+cd[idx]; fl /= np.linalg.norm(fl, axis=1, keepdims=True)
@@ -226,7 +250,7 @@ def hair_k(av, n=38000):
             if s_ < tg*.45: q[m] += np.array(nq)*(tg*.45-s_)
         S_[:, j] = q
     cen = np.stack([np.stack([np.bincount(idx, S_[:, j, x], nc)/np.bincount(idx, minlength=nc).clip(1) for x in range(3)], 1) for j in range(k)], 1); tt = np.linspace(0, 1, k)[None, :, None]; S_ += (cen[idx]-S_)*.30*tt**1.3
-    hr = curves('hair_k', S_, np.linspace(1, .25, k)**.8*.00040, hair_mat('khair', (.018, .011, .008), (.052, .030, .018), .62, .5)); to_bone(hr, av, 'Head'); av['hair'] = hr
+    hr = curves('hair_k', S_, np.linspace(1, .25, k)**.8*.00040, hair_mat('khair', (.018, .011, .008), (.052, .030, .018), .62, .5)); to_bone(hr, av, 'Head'); av['hair_b' if nape else 'hair'] = hr
 def kostya(loc=(0, 0, 0), rz=0):
     """Вихрастая голова + свитер в ромбы (высокий ворот прячет шов), домашние носки."""
     av = avatar('Medical_Male_01'); av['mesh'].data.shape_keys.animation_data_clear(); bd = avatar('Male_Adult_13'); bpy.context.view_layer.update(); av['name'] = 'Костя'
@@ -235,7 +259,7 @@ def kostya(loc=(0, 0, 0), rz=0):
     for m in b.modifiers:
         if m.type == 'ARMATURE': m.object = av['arm']
     bpy.data.objects.remove(bd['arm']); bpy.data.objects.remove(bd['root'])
-    hair_k(av)
+    hair_k(av); hair_k(av, 20000, nape=True)   # затылок: короткие пряди вместо гладкой текстуры
     wool = tex_mat('Fabric030', scale=.06, tint=(.50, .47, .44), rough=.95, bump=1.2); feet(av, wool, 'sock', sock=True); av['root'].location = loc; av['root'].rotation_euler[2] = rz; av['parts'] = [av['mesh'], b, av['hair']]+av['feet']; av['body'] = b; return av
 
 # ---------- Дед Мороз ----------
@@ -343,7 +367,7 @@ def moroz(loc=(0, 0, 0), rz=0, beard_n=60000, fur_k=1.0):
     mouth = lambda c: (np.abs(c[:, 0]) < .041) & (np.abs(c[:, 2]-1.611) < .0175)
     def jaw(c, n): up = np.interp(np.abs(c[:, 0]), [0, .02, .035, .06, .08, .10], [1.596, 1.596, 1.606, 1.655, 1.69, 1.70]); return ((c[:, 2] < up) & (c[:, 2] > 1.535) & (c[:, 1] < .012) & (n[:, 2] < .6) & ~mouth(c)).astype(float)
     r, nn2 = roots(beard_n, jaw); side = np.abs(r[:, 0])/.08; ln = (.33-.17*side**1.5)*rng.uniform(.72, 1.08, len(r)); d = nn2*.8+np.array([0, -.35, -.5]); d /= np.linalg.norm(d, axis=1, keepdims=True)
-    r[:, :] -= nn2*.003; S_ = strands(r, d, ln, .34, 15, rng, .013, 4.5, 170, .50, chest); S_[:, :, 0] *= 1-.25*np.linspace(0, 1, 15)[None]**1.5; rad = np.linspace(1, .3, 15)**.7*.00027; b = curves('beard', S_, rad, hm); to_bone(b, av, 'MJaw'); av['beard'] = b
+    r[:, :] -= nn2*.003; S_ = strands(r, d, ln, .34, 15, rng, .013, 4.5, 170, .50, chest); S_[:, :, 0] *= 1-.52*np.linspace(0, 1, 15)[None]**1.3; rad = np.linspace(1, .3, 15)**.7*.00027; b = curves('beard', S_, rad, hm); to_bone(b, av, 'MJaw'); av['beard'] = b; rest_on(b, sh)
     def mus(c, n): return ((c[:, 2] > 1.6245) & (c[:, 2] < 1.640) & (np.abs(c[:, 0]) < .040) & (c[:, 1] < -.095)).astype(float)
     r, nn2 = roots(15000, mus); sx = np.sign(r[:, 0]); d = nn2*.50+np.stack([sx*1.45, -.06+0*sx, .10+0*sx], 1); d /= np.linalg.norm(d, axis=1, keepdims=True); S_ = strands(r-nn2*.002, d, rng.uniform(.034, .056, len(r))*(.34+.66*np.clip(np.abs(r[:, 0])/.028, 0, 1)), .055, 9, rng, .002, 3, 30, .50); u_ = curves('mustache', S_, np.linspace(1, .3, 9)**.7*.00026, hm); to_bone(u_, av, 'MUpperLip')
     def brow(c, n): z = 1.7095+.006*np.sin(np.clip((np.abs(c[:, 0])-.012)/.045, 0, 1)*np.pi); return ((np.abs(c[:, 2]-z) < .0052) & (np.abs(c[:, 0]) > .012) & (np.abs(c[:, 0]) < .056) & (c[:, 1] < -.06)).astype(float)
