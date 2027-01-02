@@ -56,6 +56,6 @@ export const PETR1_FRAMES = F(DUR);
 export const Petr1: React.FC<{ withAudio: boolean }> = ({ withAudio }) => {
   useFonts(); const g = useCurrentFrame(); let i = CUTS.length - 1; while (i > 0 && g < CUTS[i]) i--; const Sh = SHOTS[i][1];
   return <AbsoluteFill style={{ backgroundColor: "#183a74" }}><svg viewBox="0 0 1080 1920" width={1080} height={1920}><Defs /><Sh f={g - CUTS[i]} g={g} /><Snow f={snowT(g)} /></svg>
-    <AbsoluteFill style={{ background: "radial-gradient(ellipse 75% 62% at 50% 46%, rgba(0,0,0,0) 60%, rgba(10,8,30,.42) 100%)" }} /><Subs cuts={CUTS} />{withAudio && <Audio src={staticFile("petr/mix.wav")} />}</AbsoluteFill>;
+    <AbsoluteFill style={{ background: "radial-gradient(ellipse 75% 62% at 50% 46%, rgba(0,0,0,0) 60%, rgba(10,8,30,.42) 100%)" }} />{(g < F(40.28) || g >= F(40.48)) && <Subs cuts={CUTS} />}{withAudio && <Audio src={staticFile("petr/mix.wav")} />}</AbsoluteFill>;
 };
 void interpolate; void clamp; void Ground;
