@@ -35,6 +35,8 @@ const PH = chunk(WORDS, FPS).map((p, i) => {
   const end = F(WORDS[p.lines.flat().slice(-1)[0]].end), cut = CUTS.find((c) => c >= end - 2 && c < p.to);
   return { ...p, from: i === 0 ? 0 : p.from, to: cut ?? p.to };
 });
+// для subtitles.srt: ровно те фразы и кадры, что на экране (scripts/srt.mjs)
+export const PHRASES = PH.map((p) => ({ from: p.from, to: p.to, lines: p.lines.map((l) => l.map((i) => WORDS[i].word).join(" ")) }));
 PH.forEach((p) => { if (p.lines.flat().filter((i) => ACCENTS[i]).length > 1) throw new Error("два цветных слова: " + p.lines.flat().map((i) => WORDS[i].word).join(" ")); });
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 const out3 = Easing.bezier(0.16, 1, 0.3, 1);
