@@ -11,7 +11,8 @@ export const signedUrl = (id, hours = 24) => { if (!cfg.publicUrl) throw new Err
 export const checkSigned = (id, until, s) => { const a = Buffer.from(sig(id, until)), b = Buffer.from(String(s)); return +until > Date.now() && a.length === b.length && timingSafeEqual(a, b); };
 
 let pause = 5000; export const setPollDelay = (ms) => (pause = ms);
-const net = social({ fetch: (...a) => fetch(...a), app: (p) => cfg.oauth[p], cb: (p) => `${cfg.publicUrl}/api/oauth/${p}/callback`, secret: (a) => unseal(a.secret), keep: (a, s) => Accounts.set(a.id, { secret: seal(s) }), file: (c) => fs.openAsBlob(at("clips", `${c.id}.mp4`)), link: (c, h) => signedUrl(c.id, h), bot: () => cfg.botToken, pause: () => pause });
+const net = social({ fetch: (...a) => fetch(...a), app: (p) => cfg.oauth[p], cb: (p) => `${cfg.publicUrl}/api/oauth/${p}/callback`, secret: (a) => unseal(a.secret), keep: (a, s) => Accounts.set(a.id, { secret: seal(s) }), file: (c) => fs.openAsBlob(at("clips", `${c.id}.mp4`)), link: (c, h) => signedUrl(c.id, h), bot: () => cfg.botToken, people: () => cfg.allowed, pause: () => pause });
 export const OAUTH = net.OAUTH;
 export const publish = (acc, clip) => { if (!fs.existsSync(at("clips", `${clip.id}.mp4`))) throw new Error("Файл клипа уже удалён"); return net.send(acc, clip); };
+export const remind = (acc, clip) => net.remind(acc, clip);
 export const connectManual = async (b) => { const a = await net.manual(b); return { ...a, secret: seal(a.secret) }; };

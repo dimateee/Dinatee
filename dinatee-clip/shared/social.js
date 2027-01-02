@@ -2,6 +2,12 @@
 // fetch — чем ходить в сеть, app(площадка) — ключи приложения, cb(площадка) — адрес возврата после входа,
 // secret(аккаунт) и keep(аккаунт, токены) — где лежат токены, file(клип) — сам ролик,
 // link(клип, часы) — временная ссылка на ролик (в браузере её нет), bot() — токен общего бота
+// Подпись к ролику: текст поста и хэштеги
+export const text = (clip) => { const tags = (clip.tags || []).map((t) => "#" + t).join(" "); return [clip.caption || clip.title, tags].filter(Boolean).join("\n\n"); };
+// Площадки, куда можно выкладывать руками: без ключей, сервис только готовит клип и зовёт вовремя
+export const HAND = { tiktok: "https://www.tiktok.com/tiktokstudio/upload", youtube: "https://www.youtube.com/upload", instagram: "https://www.instagram.com/" };
+// Ник из ссылки или с собачкой
+export const nickOf = (x) => String(x || "").trim().replace(/^(https?:\/\/)?(www\.|m\.)?(tiktok|youtube|instagram)\.com\//i, "").replace(/^@/, "").split(/[/?#\s]/)[0].slice(0, 60);
 export function social(env) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   async function call(url, init = {}, name = "Площадка") {
@@ -38,7 +44,6 @@ export function social(env) {
   }
 
   /* ---------- Сами площадки ---------- */
-  const text = (clip) => { const tags = (clip.tags || []).map((t) => "#" + t).join(" "); return [clip.caption || clip.title, tags].filter(Boolean).join("\n\n"); };
   const SEND = {
     async youtube(acc, clip) {
       const t = await token(acc), file = await env.file(clip), size = file.size, title = (clip.title || "Клип").replace(/[<>]/g, "").slice(0, 92) + " #shorts";
@@ -75,7 +80,16 @@ export function social(env) {
   async function manual(b) {
     if (b.platform === "telegram") { const token = String(b.token || "").trim() || env.bot(); if (!/^\d+:[\w-]{30,}$/.test(token || "")) throw new Error("Нужен токен бота от @BotFather"); const { j } = await call(`https://api.telegram.org/bot${token}/getChat?chat_id=${encodeURIComponent(String(b.chat || "").trim())}`, {}, "Telegram"); return { platform: "telegram", ext: String(j.result.id), handle: j.result.username ? "@" + j.result.username : j.result.title, secret: { token } }; }
     if (b.platform === "webhook") { const u = new URL(String(b.url)); if (!/^https?:$/.test(u.protocol)) throw new Error("Нужна ссылка http"); return { platform: "webhook", ext: u.href, handle: String(b.name || u.host).slice(0, 60), secret: { url: u.href, key: b.key || "" } }; }
+    if (HAND[b.platform]) { const nick = nickOf(b.name); if (!nick) throw new Error("Впиши ник аккаунта"); return { platform: b.platform, ext: "hand:" + nick.toLowerCase(), handle: "@" + nick, hand: true, secret: {} }; }
     throw new Error("Эту площадку подключают кнопкой входа");
   }
-  return { OAUTH, manual, send: (acc, clip) => SEND[acc.platform](acc, clip) };
+  // Пора выложить руками: ролик приходит в Telegram, оттуда его видно на телефоне. Большой ролик бот отправить не может, тогда зовём на сайт
+  async function remind(acc, clip) {
+    const where = { tiktok: "TikTok", youtube: "YouTube", instagram: "Instagram" }[acc.platform], token = env.bot(); if (!token) return;
+    for (const id of env.people?.() || []) {
+      const file = await env.file(clip), big = file.size > 50e6; await call(`https://api.telegram.org/bot${token}/sendMessage`, body({ chat_id: id, text: `Пора выложить «${clip.title || "клип"}» в ${where}, ${acc.handle}. ${big ? "Ролик больше 50 МБ, открой его на сайте в разделе «Публикации»." : `Открой ролик ниже, нажми «Поделиться» и выбери ${where}. Текст поста под ним.`}` }), "Telegram");
+      if (!big) { const f = new FormData(); f.append("chat_id", id); f.append("caption", text(clip).slice(0, 1024)); f.append("supports_streaming", "true"); f.append("width", "1080"); f.append("height", "1920"); f.append("video", file, "clip.mp4"); await call(`https://api.telegram.org/bot${token}/sendVideo`, { method: "POST", body: f }, "Telegram"); }
+    }
+  }
+  return { OAUTH, manual, remind, send: (acc, clip) => SEND[acc.platform](acc, clip) };
 }

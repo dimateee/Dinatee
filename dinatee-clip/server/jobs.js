@@ -9,7 +9,7 @@ import { PAD, cutRaw, demoSource, DEMO_CAM, pickHypno, presetOf, render, viewOf,
 import { frame, probe, task } from "./media.js";
 import { defaultSpeech, look, ready } from "./local.js";
 import { buildPlan } from "../shared/plan.js";
-import { publish } from "./publish.js";
+import { publish, remind } from "./publish.js";
 import { DEFAULT_PRESET, merge, unique } from "../shared/preset.js";
 
 const rm = (...f) => f.forEach((x) => x && fs.rmSync(x, { force: true }));
@@ -108,7 +108,7 @@ async function watch(ch) {
 /* ---------- Публикации ---------- */
 export function plan(days = 30, now = Date.now()) { const posts = Posts.list(); return buildPlan({ accounts: Accounts.list(), clips: Clips.list(), posts, now, days, tz: cfg.tz }); }
 export async function send(post) {
-  const acc = Accounts.get(post.accountId), clip = Clips.get(post.clipId); Posts.set(post.id, { status: "sending", error: "" });
+  const acc = Accounts.get(post.accountId), clip = Clips.get(post.clipId); if (acc?.hand && clip) { Posts.set(post.id, { status: "hand", error: "" }); return remind(acc, clip).catch((e) => console.error("[бот]", msg(e))); } Posts.set(post.id, { status: "sending", error: "" });
   try { if (!acc || !clip) throw new Error("Клип или аккаунт удалён"); const r = await publish(acc, clip); Posts.set(post.id, { status: "done", sentAt: Date.now(), ...r }); } catch (e) { Posts.set(post.id, { status: "fail", error: msg(e) }); events.notify(`Не вышел клип «${clip?.title || ""}» в ${acc?.handle || "аккаунт"}: ${msg(e)}`); }
 }
 export function tickPosts(now = Date.now()) {
@@ -119,7 +119,7 @@ export function tickPosts(now = Date.now()) {
 
 /* ---------- Уборка ---------- */
 export const expiry = (c, planned) => (planned.has(c.id) ? null : (c.created || 0) + cfg.clipDays * 864e5);
-function sweep() { const planned = new Set([...plan().map((p) => p.clipId), ...Posts.list((p) => ["plan", "sending"].includes(p.status)).map((p) => p.clipId)]); for (const c of Clips.list()) { const e = expiry(c, planned); if (e && e < Date.now() && !["render", "wait"].includes(c.status)) removeClip(c.id); } for (const r of Recordings.list((r) => r.created < Date.now() - 3 * 864e5 && r.file && r.status !== "wait")) { rm(at("rec", r.file)); Recordings.set(r.id, { file: null }); } const old = Jobs.list((j) => ["done", "fail"].includes(j.status)); old.slice(0, Math.max(0, old.length - 200)).forEach((j) => Jobs.del(j.id)); }
+function sweep() { const planned = new Set([...plan().map((p) => p.clipId), ...Posts.list((p) => ["plan", "sending", "hand"].includes(p.status)).map((p) => p.clipId)]); for (const c of Clips.list()) { const e = expiry(c, planned); if (e && e < Date.now() && !["render", "wait"].includes(c.status)) removeClip(c.id); } for (const r of Recordings.list((r) => r.created < Date.now() - 3 * 864e5 && r.file && r.status !== "wait")) { rm(at("rec", r.file)); Recordings.set(r.id, { file: null }); } const old = Jobs.list((j) => ["done", "fail"].includes(j.status)); old.slice(0, Math.max(0, old.length - 200)).forEach((j) => Jobs.del(j.id)); }
 
 // Первый запуск: слух уже в команде, субтитры работают без ключей
 async function hireLocal() { if (kv.get("local")) return; try { await ready(); } catch (e) { console.log(`Встроенный слух не подключён: ${msg(e)}`); return; } kv.set("local", true); if (!AIs.list((a) => a.roles?.includes("stt")).length) AIs.add({ name: "Ушастик", color: "#35a8ff", provider: "local", model: defaultSpeech(), roles: ["stt"], enabled: true }); }
