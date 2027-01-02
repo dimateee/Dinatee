@@ -1,6 +1,8 @@
 // Демо без сервера: вымышленные каналы, клипы и аккаунты в памяти страницы
 import { buildPlan } from "../../shared/plan.js";
 import { randomHypno, rng } from "../../shared/hypno.js";
+import tea from "./demo/tea.gif?inline";
+import sale from "./demo/sale.png?inline";
 import { DEFAULT_CHANNEL, DEFAULT_PRESET, TEMPLATES, merge } from "../../shared/preset.js";
 
 const H = 36e5, D = 24 * H, now = Date.now(), r = rng(20);
@@ -25,7 +27,7 @@ const S = {
     { id: 73, name: "Мой агент", color: "#39e07a", provider: "webhook", url: "https://my-agent.example/clip", roles: ["finder", "judge"], enabled: true, hasKey: false, prompt: "", last: { ok: true, role: "finder", ms: 2100, at: now - H } },
     { id: 74, name: "Локальная Лама", color: "#c07bff", provider: "openai", url: "http://localhost:11434/v1", model: "llama", roles: ["caption"], enabled: false, hasKey: false, prompt: "Пиши коротко, как другу.", last: { ok: false, role: "caption", error: "Не удалось связаться с localhost:11434", ms: 20, at: now - 3 * H } },
   ],
-  offers: [{ id: 81, name: "Чайная лавка", cpm: 90, views: 184000, banner: null, channels: [1], active: true, link: "" }], files: [],
+  offers: [{ id: 81, name: "Чайная лавка", cpm: 90, views: 184000, banner: 95, chroma: { on: true, color: "#00ff00", tol: 0.3, soft: 0.1, spill: true }, channels: [1], active: true, link: "" }], files: [{ id: 95, kind: "banner", name: "чай.gif", data: tea }, { id: 96, kind: "banner", name: "скидка.png", data: sale }],
   jobs: [{ id: 91, type: "process", channelId: 1, title: "kasha_live: башня без урона, часть 2", status: "run", stage: "Ищу моменты", progress: 0.58 }, { id: 90, type: "process", channelId: 2, title: "north_fox: Ночной заход с подписчиками", status: "done", result: "Клипов: 6", warnings: ["Локальная Лама: Не удалось связаться с localhost:11434"] }],
   posts: [],
 };

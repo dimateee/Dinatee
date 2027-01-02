@@ -1,8 +1,10 @@
 // Чтение и сборка видео прямо в браузере (WebCodecs через mediabunny). Видео никуда не отправляется
 import { ALL_FORMATS, AudioBufferSink, AudioBufferSource, BlobSource, BufferTarget, CanvasSink, CanvasSource, EncodedAudioPacketSource, EncodedPacketSink, EncodedVideoPacketSource, Input, MkvOutputFormat, Mp4OutputFormat, Output, WebMOutputFormat, canEncodeAudio, canEncodeVideo } from "mediabunny";
 import { createComposer } from "../../../shared/compose.js";
+import { hypnoSound } from "../../../shared/hypno.js";
 import { STEP } from "../../../shared/moments.js";
 import { FPS, H, W } from "../../../shared/preset.js";
+import { isVideo, keyed, openPicture } from "../assets.js";
 import { drawVideo, fontsReady, userFonts } from "../canvas.jsx";
 import { join, level, limit, meter, stretch } from "./sound.js";
 
@@ -60,11 +62,17 @@ export async function cutRaw(src, m) {
 }
 
 /* ---------- Монтаж ---------- */
-async function soundtrack(src, tl, preset, { voice, music }) {
+// Баннер для монтажа: у видео каждый кадр берётся точно, по кругу
+export async function openAsset(blob, name, chroma, width) {
+  if (!isVideo(name)) return openPicture(blob, name, chroma, width); const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS }), v = (await input.canRead()) && (await input.getPrimaryVideoTrack()); if (!v || !(await v.canDecode())) { input.dispose(); throw new Error(`Баннер «${name}» этот браузер не читает. Сохрани его в mp4 (H.264) или GIF`); }
+  const t0 = await v.getFirstTimestamp(), len = Math.max(1 / FPS, (await v.computeDuration()) - t0), n = Math.max(1, Math.floor(len * FPS)), a = keyed(await v.getDisplayWidth(), await v.getDisplayHeight(), chroma, width), sink = new CanvasSink(v, { width: a.width, height: a.height, fit: "fill", alpha: true, poolSize: 1 }); let it = null, at = -1, lap = -1;
+  return Object.assign(a, { async seek(t) { const k = Math.max(0, Math.floor(t * FPS + 1e-6)), l = Math.floor(k / n), i = k % n; if (l !== lap || i < at) { await it?.return(); it = sink.canvasesAtTimestamps(Array.from({ length: n }, (_, x) => t0 + x / FPS))[Symbol.asyncIterator](); lap = l; at = -1; } let f = null; while (at < i) { const r = await it.next(); if (r.done) { at = i; break; } at++; f = r.value || f; } if (f) a.paint(f.canvas); }, close() { it?.return(); input.dispose(); } });
+}
+async function soundtrack(src, tl, preset, { voice, music, toy }) {
   const N = Math.ceil(tl.total * RATE), parts = [[], []]; for (const s of tl.segs) { const c = src.a ? await pcm(src, s.from, s.to) : [0, 1].map(() => new Float32Array(Math.round((s.to - s.from) * RATE))); c.forEach((x, i) => parts[i].push(x, new Float32Array(Math.round(s.freeze * RATE)))); }
-  let main = stretch(parts.map(join), tl.speed); if (src.a) main = level(main); if (!voice && !music) return toBuffer(main.map((c) => { const r = new Float32Array(N); r.set(c.subarray(0, N)); return r; }));
+  let main = stretch(parts.map(join), tl.speed); if (src.a) main = level(main); if (!voice && !music && !toy) return toBuffer(main.map((c) => { const r = new Float32Array(N); r.set(c.subarray(0, N)); return r; }));
   const cx = new OfflineAudioContext(2, N, RATE), play = (buf, vol, loop) => { const s = cx.createBufferSource(), g = cx.createGain(); s.buffer = buf; s.loop = !!loop; g.gain.value = vol; s.connect(g).connect(cx.destination); s.start(); return g.gain; }, decode = async (b) => cx.decodeAudioData(await b.arrayBuffer());
-  const g = play(toBuffer(main), 1); if (voice) { const b = await decode(voice); g.setValueAtTime(0.3, 0); g.setValueAtTime(1, Math.min(tl.total, b.duration + 0.2)); play(b, 1.5); } if (music) play(await decode(music), preset.music.volume, true); const r = await cx.startRendering(); return toBuffer(limit([r.getChannelData(0), r.getChannelData(1)], 0.95));
+  const g = play(toBuffer(main), 1); if (voice) { const b = await decode(voice); g.setValueAtTime(0.3, 0); g.setValueAtTime(1, Math.min(tl.total, b.duration + 0.2)); play(b, 1.5); } if (music) play(await decode(music), preset.music.volume, true); if (toy) play(toBuffer([toy]), preset.hypno.volume); const r = await cx.startRendering(); return toBuffer(limit([r.getChannelData(0), r.getChannelData(1)], 0.95));
 }
 let aac = false; async function audioCodec() { if (await canEncodeAudio("aac", { numberOfChannels: 2, sampleRate: RATE, bitrate: 160000 })) return "aac"; if (!aac) { (await import("@mediabunny/aac-encoder")).registerAacEncoder(); aac = true; } return "aac"; }
 async function videoCodec() { for (const c of ["avc", "hevc", "vp9", "av1"]) if (await canEncodeVideo(c, { width: W, height: H, bitrate: 9e6 })) return c; throw new Error("Этот браузер не умеет собирать видео. Открой сайт в Chrome или Edge"); }
@@ -73,21 +81,21 @@ const tiny = new OffscreenCanvas(1, 1); function hide(c, areas) { const g = c.ge
 let noise = null; function grain(g) { if (!noise) { noise = new OffscreenCanvas(256, 256); const n = noise.getContext("2d"), d = n.createImageData(256, 256); for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i + 1] = d.data[i + 2] = Math.random() * 255; d.data[i + 3] = 20; } n.putImageData(d, 0, 0); } g.save(); g.translate(-Math.random() * 256, -Math.random() * 256); g.fillStyle = g.createPattern(noise, "repeat"); g.fillRect(0, 0, W + 256, H + 256); g.restore(); }
 
 // raw — кусок записи (или null: тогда рисуем пример), view — где вебка, игра и что спрятать
-export async function render({ raw, clip, view, preset, hypno, assets = {}, voice, music, onProgress = () => {}, signal }) {
+export async function render({ raw, clip, view, game: drawn = true, preset, hypno, assets = {}, voice, music, onProgress = () => {}, signal }) {
   await Promise.all([fontsReady, userFonts()]); const src = raw && (await open(raw)); let out = null;
   try {
-    const game = preset.layout.mode === "auto" ? (src ? await hasGame(src, clip.start, clip.end - clip.start, view?.cam) : true) : false, comp = createComposer({ preset, clip: { ...clip, end: src ? Math.min(clip.end, src.duration) : clip.end }, hypno, hasGame: game, assets }), { tl } = comp, frames = Math.ceil(tl.total * FPS);
-    const cv = new OffscreenCanvas(W, H), g = cv.getContext("2d", { alpha: false }), sound = await soundtrack(src || {}, tl, preset, { voice, music }); signal?.throwIfAborted(); out = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
+    const game = preset.layout.mode === "auto" ? (src ? await hasGame(src, clip.start, clip.end - clip.start, view?.cam) : drawn) : false, comp = createComposer({ preset, clip: { ...clip, end: src ? Math.min(clip.end, src.duration) : clip.end }, hypno, hasGame: game, assets }), { tl } = comp, frames = Math.ceil(tl.total * FPS);
+    const cv = new OffscreenCanvas(W, H), g = cv.getContext("2d", { alpha: false }), sound = await soundtrack(src || {}, tl, preset, { voice, music, toy: preset.hypno.sound && hypno && comp.L.mode === "hypno" ? hypnoSound(hypno, tl.total, RATE) : null }); signal?.throwIfAborted(); out = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
     const v = new CanvasSource(cv, { codec: await videoCodec(), bitrate: 9e6, keyFrameInterval: 2 }), a = new AudioBufferSource({ codec: await audioCodec(), bitrate: 160000 }); out.addVideoTrack(v, { frameRate: FPS }); out.addAudioTrack(a); await out.start(); const said = a.add(sound).then(() => a.close());
     const w = src && even(Math.min(1920, src.w)), sink = src && new CanvasSink(src.v, { width: w, height: even((w * src.h) / src.w), fit: "fill", poolSize: 2 }); let i = 0, thumb = null, last = null;
     for (const s of tl.segs) {
       const to = s === tl.segs.at(-1) ? frames : Math.min(frames, Math.ceil(((s.at + s.to - s.from + s.freeze) / tl.speed) * FPS)), times = []; for (let k = i; k < to; k++) times.push((src?.t0 || 0) + Math.min(s.to - 0.001, s.from + Math.max(0, (k / FPS) * tl.speed - s.at)));
       const pics = src ? sink.canvasesAtTimestamps(times) : (function* () { for (const _ of times) yield null; })();
       for await (const p of pics) {
-        if (p) { if (view?.blur?.length) hide(p.canvas, view.blur); last = p.canvas; } const t = i / FPS; g.fillStyle = "#000"; g.fillRect(0, 0, W, H); drawVideo(g, t, comp, preset, { channel: view, frame: last, hasGame: game }); comp.draw(g, t); if (preset.fx.grain) grain(g);
+        if (p) { if (view?.blur?.length) hide(p.canvas, view.blur); last = p.canvas; } const t = i / FPS; g.fillStyle = "#000"; g.fillRect(0, 0, W, H); drawVideo(g, t, comp, preset, { channel: view, frame: last, hasGame: game }); await comp.seek(t); comp.draw(g, t); if (preset.fx.grain) grain(g);
         await v.add(t, 1 / FPS); if (!thumb && (t >= Math.min(1.2, tl.total / 2) || i === frames - 1)) thumb = await jpeg(cv, 360); if (++i % 6 === 0) { signal?.throwIfAborted(); onProgress(i / frames); await breathe(); }
       }
     }
     v.close(); await said; return { video: await finish(out, "video/mp4"), thumb, duration: +tl.total.toFixed(2), mode: comp.L.mode, hasGame: game };
-  } catch (e) { if (out && !["finalized", "canceled"].includes(out.state)) await out.cancel().catch(() => {}); throw e; } finally { src?.close(); }
+  } catch (e) { if (out && !["finalized", "canceled"].includes(out.state)) await out.cancel().catch(() => {}); throw e; } finally { src?.close(); assets.banner?.close(); assets.pause?.close(); }
 }

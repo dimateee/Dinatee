@@ -9,18 +9,22 @@ export const FONTS = [
   { id: "Oswald", file: "Oswald_700Bold.ttf" },
 ];
 
+// Вырезать однотонный фон: какой цвет убрать, насколько похожие оттенки и насколько мягко
+export const CHROMA = { on: false, color: "#00ff00", tol: 0.3, soft: 0.1, spill: true };
 export const DEFAULT_PRESET = {
   name: "Стандарт",
-  layout: { mode: "auto", split: 0.45, camZoom: 1 },
-  hypno: { pick: "random" },
-  title: { on: true, font: "Montserrat Black", size: 62, color: "#ffffff", accent: "#39e07a", box: false, boxColor: "#0b0b0d", y: 150, upper: true, seconds: 0 },
-  subs: { on: true, font: "Montserrat Italic", size: 66, color: "#ffffff", accent: "#39e07a", box: true, boxColor: "#123322", y: 900, upper: false, words: 3 },
+  // camBox и lowBox — свои места вебки и нижней части {x, y, w, h}. Пока их нет, кадр делит граница split
+  layout: { mode: "auto", split: 0.45, camZoom: 1, camBox: null, lowBox: null },
+  hypno: { on: true, pick: "random", sound: false, volume: 0.25 },
+  title: { on: true, font: "Montserrat Black", size: 62, color: "#ffffff", accent: "#39e07a", box: false, boxColor: "#0b0b0d", x: 540, y: 150, upper: true, seconds: 0 },
+  subs: { on: true, font: "Montserrat Italic", size: 66, color: "#ffffff", accent: "#39e07a", box: true, boxColor: "#123322", x: 540, y: 900, upper: false, words: 3 },
   hook: { on: false, seconds: 2 },
   fx: { zoom: "slow", mirror: false, speed: 1, brightness: 0, contrast: 1, saturation: 1.08, hue: 0, vignette: true, grain: false, flash: true },
   particles: { on: false, type: "snow", density: 40 },
-  banner: { on: false, file: null, x: 340, y: 620, w: 400, opacity: 1 },
+  vary: { on: false, power: 0.5, mirror: false }, // небольшие отличия у каждого клипа
+  banner: { on: false, file: null, x: 340, y: 620, w: 400, opacity: 1, chroma: CHROMA },
   mark: { on: false, text: "@мой_канал", x: 540, y: 1700, size: 36, opacity: 0.55 },
-  pause: { on: false, file: null, at: 0.5, seconds: 2 },
+  pause: { on: false, file: null, at: 0.5, seconds: 2, x: null, y: null, w: null, dim: 0.55, chroma: CHROMA },
   music: { on: false, file: null, volume: 0.12 },
   voice: { on: false },
 };
@@ -37,6 +41,18 @@ export function merge(a, b) {
   const out = a && typeof a === "object" && !Array.isArray(a) ? structuredClone(a) : {};
   for (const k of Object.keys(b)) { if (k === "__proto__") continue; out[k] = out[k] && typeof out[k] === "object" && !Array.isArray(out[k]) ? merge(out[k], b[k]) : structuredClone(b[k]); }
   return out;
+}
+
+// У каждого клипа чуть свои цвет, скорость и кадр. Отличия зависят только от номера клипа, поэтому перемонтаж их не меняет
+const noise = (seed) => { let a = (seed * 2654435761) >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+export function unique(preset, seed) {
+  const v = preset.vary; if (!v?.on) return preset; const r = noise(seed), k = Math.min(1, Math.max(0, v.power)), d = (n) => (r() * 2 - 1) * n * k, lim = (x, a, b) => +Math.min(b, Math.max(a, x)).toFixed(3), fx = preset.fx;
+  return merge(preset, { layout: { camZoom: lim(preset.layout.camZoom + r() * 0.14 * k, 1, 2.6) }, fx: { speed: lim(fx.speed + d(0.05), 0.75, 1.35), brightness: lim(fx.brightness + d(0.04), -0.3, 0.3), contrast: lim(fx.contrast + d(0.08), 0.7, 1.5), saturation: lim(fx.saturation + d(0.16), 0, 2), hue: lim(fx.hue + d(9), -40, 40), mirror: v.mirror && r() < 0.5 ? !fx.mirror : fx.mirror } });
+}
+// Кнопка «Рандом»: новый стиль целиком, файлы и раскладка остаются на месте
+export function randomPreset(p, rand = Math.random) {
+  const pick = (a) => a[Math.floor(rand() * a.length)], font = () => pick(FONTS).id, hot = () => pick(["#39e07a", "#ffd23d", "#ff4a3d", "#35d6ff", "#ff6ac1", "#b58cff", "#ff9a3d", "#c6ff3d"]), dark = () => pick(["#0b0b0d", "#123322", "#2a0d10", "#0d1c33", "#25103a"]), yes = (k) => rand() < k, num = (a, b, s) => +(a + Math.round((rand() * (b - a)) / s) * s).toFixed(3), a = hot();
+  return merge(p, { title: { font: font(), size: num(52, 74, 2), accent: a, box: yes(0.4), boxColor: dark(), upper: yes(0.7) }, subs: { font: font(), size: num(58, 84, 2), accent: yes(0.6) ? a : hot(), box: yes(0.5), boxColor: dark(), upper: yes(0.4), words: num(1, 4, 1) }, fx: { zoom: pick(["none", "slow", "slow", "punch"]), contrast: num(1, 1.12, 0.01), saturation: num(1, 1.3, 0.02), hue: num(-6, 6, 1), vignette: yes(0.6), flash: yes(0.6), grain: yes(0.2) }, hook: { on: yes(0.4) }, particles: { on: yes(0.3), type: pick(["snow", "sparks", "dust", "hearts", "confetti", "bubbles"]), density: num(20, 70, 5) } });
 }
 
 export const STRICT = { soft: ["Мягче", 50], normal: ["Стандарт", 65], hard: ["Строже", 78], custom: ["Своё", null] };

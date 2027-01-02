@@ -10,7 +10,7 @@ import { frame, probe, task } from "./media.js";
 import { defaultSpeech, look, ready } from "./local.js";
 import { buildPlan } from "../shared/plan.js";
 import { publish } from "./publish.js";
-import { DEFAULT_PRESET, merge } from "../shared/preset.js";
+import { DEFAULT_PRESET, merge, unique } from "../shared/preset.js";
 
 const rm = (...f) => f.forEach((x) => x && fs.rmSync(x, { force: true }));
 export const events = { notify: () => {} };
@@ -68,7 +68,7 @@ const WORK = {
     const ch = Channels.get(j.channelId), c = Clips.list((c) => c.channelId === ch?.id && fs.existsSync(at("clips", `${c.id}.raw.mp4`))).at(-1), preset = merge(DEFAULT_PRESET, j.preset); let raw, clip, channel = ch;
     if (c) { raw = at("clips", `${c.id}.raw.mp4`); clip = { ...c, end: Math.min(c.end, c.start + 10), peak: Math.min(c.peak, c.start + 6) }; channel = viewOf(ch, c.auto); }
     else { raw = at("tmp", "demo.mp4"); if (!fs.existsSync(raw)) { stage("Рисую демо-запись", 0); await demoSource(raw); } channel = { cam: DEMO_CAM, game: { x: 0, y: 0, w: 0.68, h: 1 }, blur: [] }; clip = { start: 0, end: 10, peak: 6, title: "Так будет выглядеть твой клип", words: "Это пробный монтаж. Слова появляются ровно в тот момент, когда звучат.".split(" ").map((t, i) => ({ t, s: 0.4 + i * 0.72, e: 1 + i * 0.72 })) }; }
-    const out = at("tmp", "test.mp4"); await render({ raw, clip, channel, preset, hypno: j.hypno || pickHypno(preset, j.id * 7919), out: at("tmp", "test.part.mp4"), onProgress: (p) => stage("Монтирую", p), quality: "ultrafast" }); fs.renameSync(at("tmp", "test.part.mp4"), out); return c ? "Собрано на последнем клипе канала" : "Собрано на демо-записи";
+    const out = at("tmp", "test.mp4"); await render({ raw, clip, channel, preset, game: c ? undefined : !!j.game, hypno: j.hypno || pickHypno(preset, j.id * 7919), out: at("tmp", "test.part.mp4"), onProgress: (p) => stage("Монтирую", p), quality: "ultrafast" }); fs.renameSync(at("tmp", "test.part.mp4"), out); return c ? "Собрано на последнем клипе канала" : "Собрано на демо-записи";
   },
 };
 // Вебку ищем сами, если её не обвели вручную. Соседние клипы той же записи помогают друг другу: где рамка видна лучше, оттуда её и берём
@@ -82,9 +82,9 @@ export async function renderClip(id, onProgress) {
   Clips.set(id, { status: "render", error: "" }); const tmp = at("tmp", `${id}.mp4`), voiceFile = at("clips", `${id}.voice.mp3`);
   try {
     if (ch && !ch.cam && clip.auto === undefined) { clip = Clips.set(id, { auto: await findCam(clip, raw) }); if (clip?.auto?.cam) Channels.set(ch.id, { autoCam: clip.auto.cam }); if (!clip) throw new Error("Клип удалён"); }
-    const { preset, offerId } = withOffer(presetOf(clip.presetId || ch?.presetId), clip.channelId), hypno = clip.hypno || pickHypno(preset, id * 7919 + (clip.created % 1e6));
+    const { preset, offerId } = withOffer(presetOf(clip.presetId || ch?.presetId), clip.channelId), hypno = clip.hypno || pickHypno(preset, id * 7919 + (clip.created % 1e6)), own = unique(preset, id * 31 + (clip.created % 1e5));
     if (preset.voice.on && clip.title && clip.voiced !== clip.title) { const v = await first("voice", (ai) => speak(ai, clip.title, voiceFile)); if (v.ai) Clips.set(id, { voiced: clip.title }); else rm(voiceFile); }
-    const r = await render({ raw, clip, channel: viewOf(ch, clip.auto), preset, hypno, out: tmp, voiceFile: preset.voice.on ? voiceFile : null, onProgress }); fs.renameSync(tmp, at("clips", `${id}.mp4`)); await frame(at("clips", `${id}.mp4`), Math.min(1.2, r.duration / 2), at("clips", `${id}.jpg`), 360);
+    const r = await render({ raw, clip, channel: viewOf(ch, clip.auto), preset: own, hypno, out: tmp, voiceFile: preset.voice.on ? voiceFile : null, onProgress }); fs.renameSync(tmp, at("clips", `${id}.mp4`)); await frame(at("clips", `${id}.mp4`), Math.min(1.2, r.duration / 2), at("clips", `${id}.jpg`), 360);
     return Clips.set(id, { status: "ready", ...r, hypno, offerId, rendered: Date.now() });
   } catch (e) { rm(tmp); const stop = task.getStore()?.aborted, old = fs.existsSync(at("clips", `${id}.mp4`)); if (Clips.get(id)) Clips.set(id, stop && old ? { status: "ready", error: "" } : { status: "fail", error: stop ? "Монтаж остановлен" : msg(e) }); throw e; }
 }

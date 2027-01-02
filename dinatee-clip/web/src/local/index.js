@@ -7,14 +7,14 @@ import { chooseHypno } from "../../../shared/hypno.js";
 import { VIEWER, isViewerClip, parseChannel } from "../../../shared/links.js";
 import { findMoments } from "../../../shared/moments.js";
 import { buildPlan } from "../../../shared/plan.js";
-import { DEFAULT_CHANNEL, DEFAULT_PRESET, SPEECH_WEB, TEMPLATES, merge } from "../../../shared/preset.js";
+import { DEFAULT_CHANNEL, DEFAULT_PRESET, SPEECH_WEB, TEMPLATES, merge, unique } from "../../../shared/preset.js";
 import { social } from "../../../shared/social.js";
 import { userFont } from "../canvas.jsx";
 import { NO_YOUTUBE, check, clipFile, live, openLive, openVod, viewerClips, vods } from "./channel.js";
 import { findRelay, grab, relay, sleep, social as net } from "./net.js";
 import { blobOf, drop, openStore, put, saveState, urlOf } from "./store.js";
 import { lengthOf, openTape, recordLive } from "./tape.js";
-import { PAD, able, cutRaw, loudness, open, pack, pcm, picture, render, shots } from "./video.js";
+import { PAD, able, cutRaw, loudness, open, openAsset, pack, pcm, picture, render, shots } from "./video.js";
 
 const COL = ["channels", "clips", "presets", "hypnos", "ais", "files", "accounts", "offers", "posts"], files = new Map(), stops = new Map(), LIVE = 20; // LIVE — часть эфира в минутах
 let S = null, boot = null, running = false, timer = 0;
@@ -85,7 +85,7 @@ async function pump() {
 }
 const presetOf = (id) => { const p = [...TEMPLATES, ...S.presets].find((x) => String(x.id) === String(id)); return merge(DEFAULT_PRESET, p || TEMPLATES[0]); };
 // Баннер рекламодателя сам встаёт на клипы выбранных каналов
-const withOffer = (preset, channelId) => { const o = S.offers.filter((o) => o.active && o.banner && (o.channels || []).includes(channelId)).at(-1); return o ? { preset: merge(preset, { banner: { ...preset.banner, on: true, file: o.banner } }), offerId: o.id } : { preset, offerId: null }; };
+const withOffer = (preset, channelId) => { const o = S.offers.filter((o) => o.active && o.banner && (o.channels || []).includes(channelId)).at(-1); return o ? { preset: merge(preset, { banner: { ...preset.banner, on: true, file: o.banner, ...(o.chroma ? { chroma: o.chroma } : {}) } }), offerId: o.id } : { preset, offerId: null }; };
 const WORK = {
   async process(j, { stage, warn, signal }) {
     const rec = find("recordings", j.recordingId), ch = find("channels", j.channelId), made = []; if (!rec || !ch) return "Канал удалён"; const file = files.get(rec.id); if (!file && !rec.url && !rec.latest) throw new Error("Файл не сохранился, выбери его снова"); let src = null;
@@ -113,11 +113,11 @@ const WORK = {
   async test(j, { stage, signal }) {
     const have = S.clips.filter((x) => blobOf("raw-" + x.id)), c = have.filter((x) => x.channelId === +j.channelId).at(-1) || have.at(-1), preset = merge(DEFAULT_PRESET, j.preset); delete j.preset;
     const clip = c ? { ...c, end: Math.min(c.end, c.start + 10), peak: Math.min(c.peak, c.start + 6) } : { start: 0, end: 10, peak: 6, title: "Так будет выглядеть твой клип", words: "Это пробный монтаж. Слова появляются ровно в тот момент, когда звучат.".split(" ").map((t, i) => ({ t, s: 0.4 + i * 0.72, e: 1 + i * 0.72 })) };
-    const r = await render({ raw: c && blobOf("raw-" + c.id), clip, view: c && viewOf(find("channels", c.channelId) || S.channels[0], c.auto), preset, hypno: j.hypno || chooseHypno(preset, S.hypnos, j.id * 7919), ...(await extras(preset)), onProgress: (p) => stage("Монтирую", p), signal }); await put("test", r.video); return c ? "Собрано на последнем клипе" : "Собрано на нарисованном примере";
+    const r = await render({ raw: c && blobOf("raw-" + c.id), clip, game: j.game, view: c && viewOf(find("channels", c.channelId) || S.channels[0], c.auto), preset, hypno: j.hypno || chooseHypno(preset, S.hypnos, j.id * 7919), ...(await extras(preset)), onProgress: (p) => stage("Монтирую", p), signal }); await put("test", r.video); return c ? "Собрано на последнем клипе" : "Собрано на нарисованном примере";
   },
 };
 const remove = async (c) => { S.clips = S.clips.filter((x) => x !== c); await drop(...["clip-", "raw-", "pic-"].map((k) => k + c.id)); save(); };
-async function extras(p) { const img = async (on, id) => { const b = on && blobOf("file-" + id); return b ? createImageBitmap(b) : null; }; return { assets: { banner: await img(p.banner.on, p.banner.file), pause: await img(p.pause.on, p.pause.file) }, music: p.music.on ? blobOf("file-" + p.music.file) : null }; }
+async function extras(p) { const pic = async (x) => { const b = x.on && blobOf("file-" + x.file); return b ? openAsset(b, find("files", x.file)?.name || b.name || "", x.chroma, x.w || undefined) : null; }; return { assets: { banner: await pic(p.banner), pause: await pic(p.pause) }, music: p.music.on ? blobOf("file-" + p.music.file) : null }; }
 // Вебку ищем сами, если её не обвели. Соседние клипы той же записи помогают: где рамка видна лучше, оттуда и берём
 async function camOf(c, raw) {
   const src = await open(raw), len = c.end - c.start; let r; try { const s = await shots(src, Array.from({ length: 14 }, (_, i) => c.start + (len * (i + 0.5)) / 14), 960); r = await call("look", s, undefined, s.frames.map((f) => f.buffer), now); } catch (e) { if (now?.aborted) throw e; console.warn("Вебка не нашлась:", e); return null; } finally { src.close(); } const f = r.focus; if (!f) return r;
@@ -128,7 +128,7 @@ async function build(c, onProgress) {
   try {
     if (ch && !ch.cam && c.auto === undefined) { c.auto = await camOf(c, raw); if (c.auto?.cam) ch.autoCam = c.auto.cam; }
     const { preset, offerId } = withOffer(presetOf(c.presetId || ch?.presetId), c.channelId), hypno = c.hypno || chooseHypno(preset, S.hypnos, Math.floor(Math.random() * 1e9)); let voice = null; if (preset.voice.on && c.title) { const v = await first("voice", (ai) => speak(ai, c.title)); if (v.value) voice = new Blob([v.value], { type: "audio/mpeg" }); }
-    const r = await render({ raw, clip: c, view: viewOf(ch, c.auto), preset, hypno, voice, ...(await extras(preset)), onProgress, signal }); await put("clip-" + c.id, r.video); if (r.thumb) await put("pic-" + c.id, r.thumb); merged(c, { status: "ready", duration: r.duration, mode: r.mode, hasGame: r.hasGame, hypno, offerId, rendered: Date.now() });
+    const r = await render({ raw, clip: c, view: viewOf(ch, c.auto), preset: unique(preset, c.id * 31 + (c.created % 1e5)), hypno, voice, ...(await extras(preset)), onProgress, signal }); await put("clip-" + c.id, r.video); if (r.thumb) await put("pic-" + c.id, r.thumb); merged(c, { status: "ready", duration: r.duration, mode: r.mode, hasGame: r.hasGame, hypno, offerId, rendered: Date.now() });
   } catch (e) { merged(c, had ? { status: "ready", error: signal?.aborted ? "" : msg(e) } : { status: "fail", error: signal?.aborted ? "Монтаж остановлен" : msg(e) }); throw e; } finally { save(); }
 }
 
@@ -191,7 +191,7 @@ function editAccount(a, b) { const x = { ...b }; if ("perDay" in x) x.perDay = i
 /* ---------- Запросы страницы ---------- */
 const view = () => { const { keys, seq, apps, bot, tick, ...x } = S; return structuredClone({ ...x, clips: x.clips.map(({ words, text, ...c }) => c), ais: x.ais.map((a) => ({ ...a, hasKey: !!keys[a.id] })), presets: [...TEMPLATES, ...x.presets], plan: plan(), oauth: Object.fromEntries(["youtube", "tiktok", "instagram"].map((p) => [p, !!(apps[p]?.id && apps[p]?.secret)])), bot: !!bot?.token, botIds: bot?.ids || [], relay: relay.on, traffic: traffic(), tz: TZ, now: Date.now() }); };
 const EXTRA = {
-  state: view, "test-render": (m, i, a, b) => enqueue("test", { channelId: b.channelId, preset: b.preset, hypno: b.hypno }, "Пробный ролик"),
+  state: view, "test-render": (m, i, a, b) => enqueue("test", { channelId: b.channelId, preset: b.preset, hypno: b.hypno, game: !!b.game }, "Пробный ролик"),
   jobs: (m, i) => { const j = find("jobs", i); if (j?.status === "wait") { j.status = "stop"; if (j.type === "render") { const c = find("clips", j.clipId); if (c?.status === "wait") c.status = urlOf("clip-" + c.id) ? "ready" : "fail"; } } stops.get(+i)?.abort(new Error("Остановлено")); return {}; },
   "ai-options": (m, i, a, b) => { const old = find("ais", b.id || 0), same = old && old.provider === b.provider && (old.url || "") === (b.url || ""); return options({ ...b, id: same ? old.id : 0 }); },
   traffic: (m, i, a, b) => { traffic().cap = int(b.cap, 0, 10000, 12); save(); return {}; },

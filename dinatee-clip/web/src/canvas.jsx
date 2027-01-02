@@ -20,10 +20,10 @@ function useLoop(ref, draw, deps, live = true) {
     return () => { dead = true; cancelAnimationFrame(raf); io.disconnect(); };
   }, deps);
 }
-export function HypnoView({ cfg, live, size = 240, warm = 9, ratio = 1, ...p }) {
-  const ref = useRef(null), sim = useRef(null), key = JSON.stringify(cfg);
+export function HypnoView({ cfg, live, size = 240, warm = 9, ratio = 1, onHit, ...p }) {
+  const ref = useRef(null), sim = useRef(null), ready = useRef(false), hit = useRef(null), key = JSON.stringify(cfg); hit.current = onHit;
   useEffect(() => { sim.current = null; }, [key]);
-  useLoop(ref, (g, dt) => { if (!sim.current) { sim.current = createHypno(cfg); sim.current.step(warm * 60); } else if (dt) sim.current.step(Math.round(dt * 60)); sim.current.draw(g, 0, 0, size, size * ratio); }, [key, live, size], live && !calm);
+  useLoop(ref, (g, dt) => { if (!sim.current) { ready.current = false; sim.current = createHypno(cfg, (v, n) => ready.current && hit.current?.(v, n)); sim.current.step(warm * 60); ready.current = true; } else if (dt) sim.current.step(Math.round(dt * 60)); sim.current.draw(g, 0, 0, size, size * ratio); }, [key, live, size], live && !calm);
   return <canvas ref={ref} width={size} height={size * ratio} role="img" aria-label={cfg.name || "Залипалка"} {...p} />;
 }
 
@@ -37,8 +37,11 @@ export function drawVideo(g, t, comp, preset, { channel, frame, seed = 1, hasGam
   const { L } = comp, z = comp.zoom(t), fx = preset.fx; g.save(); const look = [fx.brightness && `brightness(${1 + fx.brightness})`, fx.contrast !== 1 && `contrast(${fx.contrast})`, fx.saturation !== 1 && `saturate(${fx.saturation})`, fx.hue && `hue-rotate(${fx.hue}deg)`].filter(Boolean).join(" "); g.filter = look || "none";
   const area = (r, src, kind, zoom, cover = true, avoid = null, focus = null) => { g.save(); g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip(); g.translate(r.x + r.w / 2, r.y + r.h / 2); g.scale(zoom * (fx.mirror ? -1 : 1), zoom); if (frame) { const c = cover ? dodge(coverCrop(src, frame.width, frame.height, r.w, r.h, 1, focus), avoid, frame.width, frame.height) : { x: 0, y: 0, w: frame.width, h: frame.height }; g.drawImage(frame, c.x, c.y, c.w, c.h, -r.w / 2, -r.h / 2, r.w, r.h); } else (kind === "game" ? drawGame : drawCam)(g, -r.w / 2, -r.h / 2, r.w, r.h, t, seed); g.restore(); };
   if (L.mode === "full") { const h = frame ? Math.min(H, (W * frame.height) / frame.width) : (W * 9) / 16; g.filter = "none"; g.imageSmoothingQuality = "high"; g.drawImage(blurred(frame, look, fx.mirror, t, seed), 0, 0, W, H); g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(0, 0, W, H); g.filter = look || "none"; area({ x: 0, y: (H - h) / 2, w: W, h }, null, hasGame ? "game" : "cam", z, !!frame && frame.height / frame.width > H / W); }
-  else { const whole = L.mode === "crop", cam = channel?.cam || channel?.autoCam; area(L.cam, whole ? (channel?.game && !channel?.cam ? channel.game : null) : cam, "cam", z * preset.layout.camZoom, true, null, whole && channel?.cam ? null : channel?.focus); if (L.bottom && L.mode === "game") area(L.bottom, channel?.game, "game", 1, true, channel?.game ? null : channel?.cam || channel?.autoCam); } g.restore();
+  else { const whole = L.mode === "crop", cam = channel?.cam || channel?.autoCam; if (L.free) { g.filter = "none"; g.drawImage(blurred(frame, look, fx.mirror, t, seed), 0, 0, W, H); g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(0, 0, W, H); g.filter = look || "none"; } if (L.bottom && L.mode === "game") area(L.bottom, channel?.game, "game", 1, true, channel?.game ? null : cam); area(L.cam, whole ? (channel?.game && !channel?.cam ? channel.game : null) : cam, "cam", z * preset.layout.camZoom, true, null, whole && channel?.cam ? null : channel?.focus); } g.restore();
 }
+// Миниатюра стиля для ленты пресетов: один кадр
+const TOY = { type: "escape", palette: "copper", glow: 0.8, seed: 21, params: {} };
+export function StylePic({ preset, clip, channel, size = 150 }) { const ref = useRef(null), key = JSON.stringify([preset, channel?.id]); useLoop(ref, (g) => { const c = createComposer({ preset, clip, hypno: TOY }); g.setTransform(size / W, 0, 0, size / W, 0, 0); g.clearRect(0, 0, W, H); drawVideo(g, 3.1, c, preset, { seed: channel?.id || 1 }); c.draw(g, 3.1); }, [key], false); return <canvas ref={ref} width={size} height={(size * 16) / 9} aria-hidden="true" />; }
 export const presetFor = (S, c) => { const ch = S.channels.find((x) => x.id === c.channelId), id = c.presetId || ch?.presetId; return merge(DEFAULT_PRESET, S.presets.find((p) => String(p.id) === String(id)) || S.presets[0]); };
 // Картинка клипа: на сервере готовый кадр, в демо рисуем тем же композитором
 export function ClipPic({ clip, S, live, size = 216, className = "pic" }) {

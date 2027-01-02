@@ -3,13 +3,14 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createCanvas, GlobalFonts, loadImage } from "@napi-rs/canvas";
+import { createCanvas, GlobalFonts } from "@napi-rs/canvas";
 import { createComposer, coverCrop, dodge, viewOf } from "../shared/compose.js";
 import { DEFAULT_PRESET, FONTS, FPS, H, TEMPLATES, W, merge } from "../shared/preset.js";
-import { chooseHypno } from "../shared/hypno.js";
+import { chooseHypno, hypnoSound } from "../shared/hypno.js";
 import { drawCam, drawGame } from "../shared/scene.js";
 import { Files, Hypnos, Offers, Presets } from "./db.js";
 import { at } from "./config.js";
+import { openAsset, wav } from "./assets.js";
 import { ff, hasGame, probe, running, withTask } from "./media.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -20,7 +21,7 @@ export const fileOf = (id) => { const f = id && Files.get(id); return f ? at("fi
 
 export const presetOf = (id) => { const t = TEMPLATES.find((t) => t.id === id); if (t) return t; const p = Presets.get(id); return p ? merge(DEFAULT_PRESET, p) : TEMPLATES[0]; };
 // Баннер активного рекламодателя важнее баннера из пресета
-export function withOffer(preset, channelId) { const o = Offers.list((o) => o.active && o.banner && (o.channels || []).includes(channelId)).at(-1); return o ? { preset: merge(preset, { banner: { ...preset.banner, on: true, file: o.banner } }), offerId: o.id } : { preset, offerId: null }; }
+export function withOffer(preset, channelId) { const o = Offers.list((o) => o.active && o.banner && (o.channels || []).includes(channelId)).at(-1); return o ? { preset: merge(preset, { banner: { ...preset.banner, on: true, file: o.banner, ...(o.chroma ? { chroma: o.chroma } : {}) } }), offerId: o.id } : { preset, offerId: null }; }
 export const pickHypno = (preset, seed) => chooseHypno(preset, Hypnos.list(), seed);
 
 // Небольшой кусок записи вокруг момента: клип можно перемонтировать и после удаления исходника
@@ -43,28 +44,35 @@ export function buildGraph({ tl, L, preset, info, channel, zoomExpr, extra }) {
   const flip = (a) => (a && fx.mirror ? { ...a, x: 1 - a.x - (a.w || 0) } : a), crop = (a, r, z, look, avoid) => { const c = dodge(coverCrop(flip(a), sw, sh, r.w, r.h, z, flip(look)), flip(avoid), sw, sh); return `crop=${c.w}:${c.h}:${c.x}:${c.y}`; };
   const grow = (w, h) => (zoomExpr ? `scale=w='2*trunc(${w}*(${zoomExpr})/2)':h='2*trunc(${h}*(${zoomExpr})/2)':eval=frame:flags=bicubic` : `scale=${w}:${h}:flags=bicubic`);
   const D = n3(tl.total); f.push(`color=black:s=${W}x${H}:r=${FPS}:d=${D}[bg]`); let last;
-  if (L.mode === "full") { const h = Math.min(H, 2 * Math.round((W * sh) / sw / 2)); f.push(`[${v}]split[f1][f2];[f1]${crop(null, { w: W, h: H })},scale=270:480,boxblur=12:2,scale=${W}:${H},eq=brightness=-0.12[fb];[f2]${sh / sw > H / W ? crop(null, { w: W, h: H }) + "," : ""}${grow(W, h)}[ff];[bg][fb]overlay[b0];[b0][ff]overlay=(W-w)/2:(H-h)/2[base]`); last = "base"; }
+  const haze = (src) => `[${src}]${crop(null, { w: W, h: H })},scale=270:480,boxblur=12:2,scale=${W}:${H},eq=brightness=-0.12`;
+  if (L.mode === "full") { const h = Math.min(H, 2 * Math.round((W * sh) / sw / 2)); f.push(`[${v}]split[f1][f2];${haze("f1")}[fb];[f2]${sh / sw > H / W ? crop(null, { w: W, h: H }) + "," : ""}${grow(W, h)}[ff];[bg][fb]overlay[b0];[b0][ff]overlay=(W-w)/2:(H-h)/2[base]`); last = "base"; }
   else {
-    const c = L.cam, whole = L.mode === "crop", cam = whole ? (channel?.game && !channel?.cam ? channel.game : null) : channel?.cam, two = L.mode === "game", face = whole && channel?.cam ? null : channel?.focus; f.push(`[${v}]${two ? "split[c0][g0];[c0]" : ""}${crop(cam, c, preset.layout.camZoom, face)},${grow(c.w, c.h)}[cam]`); f.push(`[bg][cam]overlay=(W-w)/2:${c.y}+(${c.h}-h)/2[base]`); last = "base";
-    if (two) { const b = L.bottom; f.push(`[g0]${crop(channel?.game, b, 1, null, channel?.game ? null : channel?.cam)},scale=${b.w}:${b.h}[game];[base][game]overlay=${b.x}:${b.y}[base2]`); last = "base2"; }
+    const c = L.cam, whole = L.mode === "crop", cam = whole ? (channel?.game && !channel?.cam ? channel.game : null) : channel?.cam, two = L.mode === "game", face = whole && channel?.cam ? null : channel?.focus; last = "bg";
+    const uses = ["c0", two && "g0", L.free && "h0"].filter(Boolean); if (uses.length > 1) f.push(`[${v}]split=${uses.length}${uses.map((x) => `[${x}]`).join("")}`); const from = uses.length > 1 ? "c0" : v;
+    if (L.free) { f.push(`${haze("h0")}[hz];[bg][hz]overlay[bh]`); last = "bh"; } // слои расставлены вручную: пустые места закрывает размытое видео
+    if (two) { const b = L.bottom; f.push(`[g0]${crop(channel?.game, b, 1, null, channel?.game ? null : channel?.cam)},scale=${b.w}:${b.h}[game];[${last}][game]overlay=${b.x}:${b.y}[bg2]`); last = "bg2"; }
+    // Вебка ложится поверх игры. При наезде камеры она растёт, поэтому обрезаем её по своей рамке
+    f.push(`[${from}]${crop(cam, c, preset.layout.camZoom, face)},${grow(c.w, c.h)}[cam]`); if (zoomExpr && !whole) f.push(`color=black:s=${c.w}x${c.h}:r=${FPS}:d=${D}[cb];[cb][cam]overlay=(W-w)/2:(H-h)/2[cam2];[${last}][cam2]overlay=${c.x}:${c.y}[base]`); else f.push(`[${last}][cam]overlay=${c.x}+(${c.w}-w)/2:${c.y}+(${c.h}-h)/2[base]`); last = "base";
   }
   f.push(`[${last}][${overlayIn}:v]overlay=0:0:alpha=premultiplied:eof_action=repeat${fx.grain ? ",noise=alls=9:allf=t" : ""},trim=0:${D},format=yuv420p[vout]`);
-  let a = `[ac]${tl.speed !== 1 ? `atempo=${tl.speed},` : ""}${audio ? "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000," : ""}`; const voice = extra.find((x) => x.kind === "voice"), music = extra.find((x) => x.kind === "music");
+  let a = `[ac]${tl.speed !== 1 ? `atempo=${tl.speed},` : ""}${audio ? "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000," : ""}`; const voice = extra.find((x) => x.kind === "voice"), music = extra.find((x) => x.kind === "music"), toy = extra.find((x) => x.kind === "toy");
   if (voice) a += `volume=0.3:enable='lt(t,${n3(voice.dur + 0.2)})',`; f.push(a + `apad,atrim=0:${D}[am]`); const mixIn = ["[am]"]; let idx = overlayIn + 1 + (audio ? 0 : 1);
-  if (voice) { f.push(`[${idx++}:a]aresample=48000,aformat=channel_layouts=stereo,volume=1.5[vo]`); mixIn.push("[vo]"); } if (music) { f.push(`[${idx++}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${preset.music.volume}[mu]`); mixIn.push("[mu]"); }
+  if (voice) { f.push(`[${idx++}:a]aresample=48000,aformat=channel_layouts=stereo,volume=1.5[vo]`); mixIn.push("[vo]"); } if (music) { f.push(`[${idx++}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${preset.music.volume}[mu]`); mixIn.push("[mu]"); } if (toy) { f.push(`[${idx++}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${preset.hypno.volume}[ty]`); mixIn.push("[ty]"); }
   f.push(`${mixIn.join("")}${mixIn.length > 1 ? `amix=inputs=${mixIn.length}:duration=first:normalize=0,` : ""}alimiter=limit=0.95,atrim=0:${D}[aout]`);
   return f.join(";");
 }
 
 export { viewOf };
 
-export async function render({ raw, clip, channel, preset, hypno, out, voiceFile, onProgress = () => {}, quality = "veryfast" }) {
-  fontsReady(); const info = await probe(raw), game = preset.layout.mode === "auto" ? await hasGame(raw, clip.start, clip.end - clip.start, channel?.cam) : false;
-  const img = async (on, id) => { const p = on && fileOf(id); return p && fs.existsSync(p) ? loadImage(p) : null; };
-  const assets = { banner: await img(preset.banner.on, preset.banner.file), pause: await img(preset.pause.on, preset.pause.file) };
+export async function render({ raw, clip, channel, preset, hypno, out, game: known, voiceFile, onProgress = () => {}, quality = "veryfast" }) {
+  fontsReady(); const info = await probe(raw), game = preset.layout.mode === "auto" ? known ?? await hasGame(raw, clip.start, clip.end - clip.start, channel?.cam) : false;
+  const pic = async (x) => { const p = x.on && fileOf(x.file); return p && fs.existsSync(p) ? openAsset(p, x.chroma, x.w || undefined) : null; }, assets = { banner: await pic(preset.banner), pause: await pic(preset.pause) }, toyFile = `${out}.toy.wav`;
+  try { return await assemble(); } finally { assets.banner?.close(); assets.pause?.close(); fs.rmSync(toyFile, { force: true }); }
+  async function assemble() {
   const comp = createComposer({ preset, clip: { ...clip, end: Math.min(clip.end, info.duration) }, hypno, hasGame: game, assets }), { tl, L } = comp, extra = [];
   if (voiceFile && fs.existsSync(voiceFile)) { const d = Number((await ffDur(voiceFile)) || 2); extra.push({ kind: "voice", file: voiceFile, dur: d }); }
   const mus = preset.music.on && fileOf(preset.music.file); if (mus && fs.existsSync(mus)) extra.push({ kind: "music", file: mus });
+  const toy = preset.hypno.sound && hypno && L.mode === "hypno" ? hypnoSound(hypno, tl.total) : null; if (toy) { fs.writeFileSync(toyFile, wav(toy, 44100)); extra.push({ kind: "toy", file: toyFile }); }
   const z = preset.fx.zoom, zoomExpr = z === "slow" ? `1+0.08*t/${n3(Math.max(1, tl.total))}` : z === "punch" ? `if(between(t,${n3(tl.peak)},${n3(tl.peak + 1.2)}),1.16,1)` : "";
   const args = ["-hide_banner", "-v", "error", "-y"]; for (const s of tl.segs) args.push("-ss", n3(s.from), "-t", n3(s.to - s.from), "-i", raw);
   args.push("-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${W}x${H}`, "-r", String(FPS), "-i", "pipe:0"); if (!info.audio) args.push("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo");
@@ -75,11 +83,12 @@ export async function render({ raw, clip, channel, preset, hypno, out, voiceFile
   const done = new Promise((ok, fail) => { p.on("error", fail); p.on("close", (c) => { dead = true; running.delete(p); c === 0 ? ok() : fail(new Error("Монтаж не удался: " + err.trim().split("\n").slice(-2).join(" ").slice(0, 400))); }); }); done.catch(() => {});
   const cv = createCanvas(W, H), c = cv.getContext("2d"), frames = Math.ceil(tl.total * FPS);
   for (let i = 0; i < frames && !dead; i++) {
-    c.clearRect(0, 0, W, H); comp.draw(c, i / FPS); const buf = Buffer.from(cv.data());
+    c.clearRect(0, 0, W, H); await comp.seek(i / FPS); comp.draw(c, i / FPS); const buf = Buffer.from(cv.data());
     if (!p.stdin.write(buf)) await new Promise((r) => { const ok = () => { p.stdin.off("drain", ok); p.off("close", ok); r(); }; p.stdin.once("drain", ok); p.once("close", ok); }); else await new Promise(setImmediate);
     if (i % 15 === 0) onProgress(i / frames);
   }
   p.stdin.end(); await done; return { duration: +tl.total.toFixed(2), mode: L.mode, hasGame: game };
+  }
 }
 const ffDur = async (f) => { const { run } = await import("./media.js"); return (await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f], { collect: true })).toString().trim(); };
 

@@ -4,13 +4,16 @@ import { W, H } from "./preset.js";
 import { createHypno, rng, DT } from "./hypno.js";
 
 /* ---------- Геометрия ---------- */
+const even = (v) => Math.round(v / 2) * 2;
+// Своё место слоя: чётные числа, не меньше 120 точек и целиком в кадре
+export const fitBox = (b) => { if (!b) return null; const w = Math.min(W, Math.max(120, even(b.w))), h = Math.min(H, Math.max(120, even(b.h))); return { x: Math.min(W - w, Math.max(0, even(b.x))), y: Math.min(H - h, Math.max(0, even(b.y))), w, h }; };
 // Какие области кадра занимает видео. hasGame: есть ли в записи игра рядом с вебкой
 export function layout(preset, { hasGame = false } = {}) {
   let mode = preset.layout.mode;
-  if (mode === "auto") mode = hasGame ? "game" : "hypno";
+  if (mode === "auto") mode = hasGame ? "game" : preset.hypno.on === false ? "crop" : "hypno";
   const cut = Math.round((H * Math.min(0.75, Math.max(0.2, preset.layout.split))) / 2) * 2;
   if (mode === "full" || mode === "crop") return { mode, cam: { x: 0, y: 0, w: W, h: H }, bottom: null };
-  return { mode, cam: { x: 0, y: 0, w: W, h: cut }, bottom: { x: 0, y: cut, w: W, h: H - cut } };
+  const { camBox, lowBox } = preset.layout; return { mode, cam: fitBox(camBox) || { x: 0, y: 0, w: W, h: cut }, bottom: fitBox(lowBox) || { x: 0, y: cut, w: W, h: H - cut }, ...(camBox || lowBox ? { free: true } : {}) };
 }
 // Вырезаем из области источника кусок с нужными пропорциями (как background-size: cover).
 // focus — точка, которая должна остаться в кадре: лицо. Без неё режем по центру
@@ -82,10 +85,10 @@ function wrap(c, words, max) {
 function round(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 // active: индекс подсвеченного слова; accentLast: выделить последнее слово заголовка
 function text(c, words, st, cy, { active = -1, accentLast = false, scale = 1 } = {}) {
-  let size = st.size; const max = W - 130, up = (s) => (st.upper ? s.toUpperCase() : s), list = words.map(up); let lines;
+  let size = st.size; const cx = st.x ?? W / 2, max = W - 130, up = (s) => (st.upper ? s.toUpperCase() : s), list = words.map(up); let lines;
   for (;;) { c.font = font(st.font, size); lines = wrap(c, list, max); if ((lines.length <= 4 && list.every((x) => c.measureText(x).width <= max)) || size <= 30) break; size -= 4; }
   const lh = size * 1.16, sp = c.measureText(" ").width, h = lines.length * lh, widths = lines.map((l) => l.reduce((a, x) => a + c.measureText(x).width, 0) + sp * (l.length - 1));
-  c.save(); c.translate(W / 2, cy); c.scale(scale, scale); c.textBaseline = "middle"; c.textAlign = "left"; c.lineJoin = "round";
+  c.save(); c.translate(cx, cy); c.scale(scale, scale); c.textBaseline = "middle"; c.textAlign = "left"; c.lineJoin = "round";
   if (st.box) { const bw = Math.max(...widths) + size * 0.7; c.globalAlpha *= 0.82; c.fillStyle = st.boxColor; round(c, -bw / 2, -h / 2 - size * 0.16, bw, h + size * 0.32, size * 0.16); c.fill(); c.globalAlpha /= 0.82; }
   let i = 0;
   lines.forEach((l, j) => {
@@ -96,51 +99,71 @@ function text(c, words, st, cy, { active = -1, accentLast = false, scale = 1 } =
       c.fillStyle = hot ? st.accent : st.color; c.fillText(wd, x, y); x += c.measureText(wd).width + sp; i++;
     }
   });
-  c.restore(); return h;
+  c.restore(); const bw = Math.max(...widths) + size * 0.7, bh = h + size * 0.32; return { x: cx - bw / 2, y: cy - bh / 2, w: bw, h: bh };
+}
+
+/* ---------- Хромакей ---------- */
+// Делает фон выбранного цвета прозрачным прямо в пикселях RGBA. Сравниваем только оттенок, без яркости: тени на фоне тоже уходят
+export function keyOut(d, { color, tol, soft, spill }) {
+  const [R, G, B] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)), cb = (r, g, b) => -0.1687 * r - 0.3313 * g + 0.5 * b, cr = (r, g, b) => 0.5 * r - 0.4187 * g - 0.0813 * b, kb = cb(R, G, B), kr = cr(R, G, B), edge = Math.max(0.005, soft), top = Math.max(R, G, B), main = G === top ? 1 : B === top ? 2 : 0, x = main === 0 ? 1 : 0, y = main === 2 ? 1 : 2, near = (tol + edge + 0.3) * 180;
+  for (let i = 0; i < d.length; i += 4) {
+    if (!d[i + 3]) continue; const q = Math.hypot(cb(d[i], d[i + 1], d[i + 2]) - kb, cr(d[i], d[i + 1], d[i + 2]) - kr), k = (q / 180 - tol) / edge; if (k <= 0) { d[i + 3] = 0; continue; } if (k < 1) d[i + 3] *= k;
+    if (spill && q < near) { const m = Math.max(d[i + x], d[i + y]); if (d[i + main] > m) d[i + main] = m; } // цветной ореол по краям
+  }
+  return d;
 }
 
 /* ---------- Частицы поверх кадра ---------- */
-export const PARTICLES = { snow: "Снег", sparks: "Искры", dust: "Пыль", hearts: "Сердечки" };
+export const PARTICLES = { snow: "Снег", sparks: "Искры", dust: "Пыль", hearts: "Сердечки", confetti: "Конфетти", bubbles: "Пузыри" };
 function particles(c, t, { type, density }) {
   const r = rng(4242), n = Math.round(density * 1.4);
   for (let i = 0; i < n; i++) {
-    const a = r(), b = r(), s = r(), v = 0.4 + r() * 0.8, up = type === "sparks" || type === "hearts";
+    const a = r(), b = r(), s = r(), v = 0.4 + r() * 0.8, up = ["sparks", "hearts", "bubbles"].includes(type);
     const k = (b + (t * v) / (type === "dust" ? 26 : 9)) % 1, y = (up ? 1 - k : k) * (H + 80) - 40, x = a * W + Math.sin(t * v * 1.6 + i) * 46;
     c.globalAlpha = (type === "dust" ? 0.35 : 0.8) * Math.sin(Math.PI * k) ** 0.5;
     if (type === "hearts") { const q = 10 + s * 20; c.fillStyle = "#ff5a7d"; c.beginPath(); c.moveTo(x, y + q); c.bezierCurveTo(x - q * 1.7, y - q * 0.2, x - q * 0.7, y - q * 1.3, x, y - q * 0.4); c.bezierCurveTo(x + q * 0.7, y - q * 1.3, x + q * 1.7, y - q * 0.2, x, y + q); c.fill(); continue; }
+    if (type === "confetti") { c.save(); c.translate(x, y); c.rotate(t * v * 3 + i); c.scale(1, Math.cos(t * v * 5 + i)); c.fillStyle = `hsl(${Math.floor(s * 6) * 60} 90% 62%)`; c.fillRect(-9, -6, 18, 12); c.restore(); continue; }
+    if (type === "bubbles") { const q = 8 + s * 26; c.strokeStyle = "rgba(255,255,255,.75)"; c.lineWidth = 2.5; c.beginPath(); c.arc(x, y, q, 0, 7); c.stroke(); c.fillStyle = "rgba(255,255,255,.7)"; c.beginPath(); c.arc(x - q * 0.35, y - q * 0.35, q * 0.18, 0, 7); c.fill(); continue; }
     c.fillStyle = type === "sparks" ? `hsl(${20 + s * 30} 100% ${60 + s * 20}%)` : "#fff"; c.beginPath(); c.arc(x, y, (type === "sparks" ? 2 : 3) + s * (type === "dust" ? 3 : 6), 0, 7); c.fill();
   }
   c.globalAlpha = 1;
 }
 
 /* ---------- Кадр ---------- */
-// assets: { banner, pause } — картинки, готовые для drawImage
-export function createComposer({ preset, clip, hypno, hasGame = false, assets = {} }) {
+// assets: { banner, pause } — картинки для drawImage. У живых (видео, GIF) текущий кадр лежит в frame, его заранее ставит seek
+const still = (a) => a?.frame || a;
+// Где встанет картинка баннер-паузы: своё место или крупно по центру
+export const pauseBox = (p, a) => { const k = Math.min((W - 100) / a.width, (H - 420) / a.height), w = p.w || a.width * k, h = (w * a.height) / a.width; return { x: p.x ?? (W - w) / 2, y: p.y ?? (H - h) / 2, w, h }; };
+export function createComposer({ preset, clip, hypno, hasGame = false, assets = {}, onHit }) {
   const tl = timeline(clip, preset), L = layout(preset, { hasGame }), groups = groupWords(mapWords(clip.words, tl), Math.max(1, preset.subs.words));
-  const title = (clip.title || "").trim().split(/\s+/).filter(Boolean); let sim = hypno && L.mode === "hypno" ? createHypno(hypno) : null, vig = null;
+  const title = (clip.title || "").trim().split(/\s+/).filter(Boolean); let sim = hypno && L.mode === "hypno" ? createHypno(hypno, onHit) : null, vig = null;
   return {
-    tl, L,
+    tl, L, boxes: {}, // места слоёв на последнем кадре: по ним редактор рисует рамки
     // Рисует всё, что лежит поверх видео. Область видео остаётся прозрачной
     draw(c, t) {
+      const at = (this.boxes = {}); if (L.bottom) { at.cam = L.cam; at.low = L.bottom; }
       if (sim) {
-        if (t + 0.2 < sim.time) sim = createHypno(hypno);
+        if (t + 0.2 < sim.time) sim = createHypno(hypno, onHit);
         const n = Math.round((t - sim.time) / DT); if (n > 0) sim.step(Math.min(n, 6000));
-        sim.draw(c, L.bottom.x, L.bottom.y, L.bottom.w, L.bottom.h);
+        c.save(); if (L.free) { c.beginPath(); c.rect(L.bottom.x, L.bottom.y, L.bottom.w, L.bottom.h); c.rect(L.cam.x, L.cam.y, L.cam.w, L.cam.h); c.clip("evenodd"); } // вебка всегда поверх залипалки
+        sim.draw(c, L.bottom.x, L.bottom.y, L.bottom.w, L.bottom.h); c.restore();
       }
       if (preset.fx.vignette) {
         if (!vig) { vig = c.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.62); vig.addColorStop(0, "rgba(0,0,0,0)"); vig.addColorStop(1, "rgba(0,0,0,.5)"); }
         c.fillStyle = vig; c.fillRect(0, 0, W, H);
       }
       if (preset.particles.on) particles(c, t, preset.particles);
-      if (preset.banner.on && assets.banner) { const b = preset.banner, k = assets.banner.height / assets.banner.width; c.globalAlpha = b.opacity; c.drawImage(assets.banner, b.x, b.y, b.w, b.w * k); c.globalAlpha = 1; }
-      const m = preset.mark; if (m.on && m.text) { c.globalAlpha = m.opacity; c.font = font("Montserrat Black", m.size); c.textAlign = "center"; c.textBaseline = "middle"; c.lineJoin = "round"; c.strokeStyle = "rgba(0,0,0,.7)"; c.lineWidth = m.size * 0.14; c.strokeText(m.text, m.x, m.y); c.fillStyle = "#fff"; c.fillText(m.text, m.x, m.y); c.globalAlpha = 1; }
-      const T = preset.title; if (T.on && title.length && (!T.seconds || t < T.seconds)) text(c, title, T, T.y, { accentLast: true, scale: t < 0.25 ? 0.7 + 0.3 * Math.sin((t / 0.25) * 1.57) : 1 });
-      if (preset.subs.on) { const g = groups.find((g) => t >= g.s && t < g.e); if (g) { const q = Math.min(1, (t - g.s) / 0.12); text(c, g.words.map((w) => w.t), preset.subs, preset.subs.y, { active: g.words.findLastIndex((w) => t >= w.s), scale: 0.86 + 0.14 * q }); } }
+      if (preset.banner.on && assets.banner) { const b = preset.banner, h = (b.w * assets.banner.height) / assets.banner.width; c.globalAlpha = b.opacity; c.drawImage(still(assets.banner), b.x, b.y, b.w, h); c.globalAlpha = 1; at.banner = { x: b.x, y: b.y, w: b.w, h }; }
+      const m = preset.mark; if (m.on && m.text) { c.globalAlpha = m.opacity; c.font = font("Montserrat Black", m.size); c.textAlign = "center"; c.textBaseline = "middle"; c.lineJoin = "round"; c.strokeStyle = "rgba(0,0,0,.7)"; c.lineWidth = m.size * 0.14; c.strokeText(m.text, m.x, m.y); c.fillStyle = "#fff"; c.fillText(m.text, m.x, m.y); c.globalAlpha = 1; const w = c.measureText(m.text).width + m.size * 0.5; at.mark = { x: m.x - w / 2, y: m.y - m.size * 0.7, w, h: m.size * 1.4 }; }
+      const T = preset.title; if (T.on && title.length && (!T.seconds || t < T.seconds)) at.title = text(c, title, T, T.y, { accentLast: true, scale: t < 0.25 ? 0.7 + 0.3 * Math.sin((t / 0.25) * 1.57) : 1 });
+      if (preset.subs.on) { const g = groups.find((g) => t >= g.s && t < g.e); if (g) { const q = Math.min(1, (t - g.s) / 0.12); at.subs = text(c, g.words.map((w) => w.t), preset.subs, preset.subs.y, { active: g.words.findLastIndex((w) => t >= w.s), scale: 0.86 + 0.14 * q }); } }
       if (tl.pause && assets.pause && t >= tl.pause.from && t < tl.pause.to) {
-        c.fillStyle = "rgba(0,0,0,.55)"; c.fillRect(0, 0, W, H); const i = assets.pause, k = Math.min((W - 100) / i.width, (H - 420) / i.height); c.drawImage(i, (W - i.width * k) / 2, (H - i.height * k) / 2, i.width * k, i.height * k);
+        c.fillStyle = `rgba(0,0,0,${preset.pause.dim ?? 0.55})`; c.fillRect(0, 0, W, H); const b = (at.pause = pauseBox(preset.pause, assets.pause)); c.drawImage(still(assets.pause), b.x, b.y, b.w, b.h);
       }
       const edge = tl.hook ? tl.hook.to : 0, f = t - edge; if (preset.fx.flash && f >= 0 && f < 0.22) { c.fillStyle = `rgba(255,255,255,${0.75 * (1 - f / 0.22)})`; c.fillRect(0, 0, W, H); }
     },
+    // Ставит живым картинкам нужный кадр. Баннер идёт по кругу, баннер-пауза играет с начала
+    async seek(t) { await assets.banner?.seek?.(t); if (tl.pause && t >= tl.pause.from && t < tl.pause.to) await assets.pause?.seek?.(t - tl.pause.from); },
     // Увеличение видео в момент t (плавный наезд или удар на кульминации)
     zoom(t) { const z = preset.fx.zoom; if (z === "slow") return 1 + 0.08 * (t / Math.max(1, tl.total)); if (z === "punch") { const d = t - tl.peak; return d >= 0 && d < 1.2 ? 1.16 : 1; } return 1; },
   };

@@ -14,6 +14,7 @@ import { OAUTH, checkSigned, connectManual } from "./publish.js";
 import { checkInitData, startBot } from "./bot.js";
 import { options, test as testAI } from "./ai.js";
 import { probe, running } from "./media.js";
+import { moving } from "./assets.js";
 import { DEFAULT_CHANNEL, DEFAULT_PRESET, PROVIDERS, ROLES, TEMPLATES, merge } from "../shared/preset.js";
 
 const app = express(), here = path.dirname(fileURLToPath(import.meta.url)), dist = path.join(here, "../dist");
@@ -56,11 +57,12 @@ app.get("/api/channels/:id/vods", async (q, r) => r.json(await vods(must(Channel
 app.post("/api/channels/:id/process", (q, r) => { const c = must(Channels.get(q.params.id)), v = parseChannel(q.body.url); if (v.kind !== "video") throw bad("Нужна ссылка на запись"); Channels.set(c.id, { mode: "vod" }); r.json(processRecording(c, { url: q.body.url, title: q.body.title, viewer: isViewerClip(q.body.url) })); });
 
 /* ---------- Файлы ---------- */
-const KINDS = { banner: [".png", ".jpg", ".jpeg", ".webp"], font: [".ttf", ".otf"], music: [".mp3", ".m4a", ".wav", ".ogg"], video: [".mp4", ".mkv", ".mov", ".webm", ".ts", ".flv"] };
+const KINDS = { banner: [".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"], font: [".ttf", ".otf"], music: [".mp3", ".m4a", ".wav", ".ogg"], video: [".mp4", ".mkv", ".mov", ".webm", ".ts", ".flv"] };
 const up = multer({ storage: multer.diskStorage({ destination: (q, f, cb) => cb(null, at(q.params.kind === "video" ? "rec" : "files")), filename: (q, f, cb) => cb(null, randomBytes(9).toString("hex") + path.extname(f.originalname).toLowerCase()) }), limits: { fileSize: 2e10, files: 1 }, fileFilter: (q, f, cb) => (KINDS[q.params.kind]?.includes(path.extname(f.originalname).toLowerCase()) ? cb(null, true) : cb(bad(`Подходят файлы: ${(KINDS[q.params.kind] || []).join(", ")}`))) });
 app.post("/api/files/:kind", up.single("file"), async (q, r) => {
   if (!q.file) throw bad("Файл не пришёл"); const name = Buffer.from(q.file.originalname, "latin1").toString("utf8").slice(0, 120);
   if (q.params.kind === "video") { const ch = Channels.get(q.query.channel) || Channels.list((x) => x.platform === "link")[0] || Channels.add({ ...DEFAULT_CHANNEL, platform: "link", name: "Отдельные видео", mode: "vod" }); try { await probe(q.file.path); } catch { fs.rmSync(q.file.path, { force: true }); throw bad("Не удалось прочитать видео"); } return r.json(processRecording(ch, { title: name, file: q.file.filename, kind: "file" })); }
+  if (q.params.kind === "banner" && moving(name)) try { await probe(q.file.path); } catch { fs.rmSync(q.file.path, { force: true }); throw bad("Не удалось прочитать этот баннер"); }
   r.json(Files.add({ kind: q.params.kind, name, file: q.file.filename }));
 });
 app.delete("/api/files/:id", (q, r) => { const f = must(Files.get(q.params.id)); fs.rmSync(at("files", f.file), { force: true }); Files.del(f.id); r.json({ ok: true }); });
@@ -77,11 +79,11 @@ app.post("/api/clips/:id/render", (q, r) => { const c = must(Clips.get(q.params.
 app.post("/api/clips/:id/publish", (q, r) => { const c = must(Clips.get(q.params.id)), a = must(Accounts.get(q.body.accountId), "Аккаунт не найден"); if (c.status !== "ready") throw bad("Клип ещё не готов"); const now = !q.body.at || q.body.at <= Date.now(), p = Posts.add({ accountId: a.id, clipId: c.id, title: c.title, at: now ? Date.now() : q.body.at, status: now ? "sending" : "plan", pinned: true }); if (now) send(p); r.json(p); });
 app.post("/api/posts/:id/retry", (q, r) => { const p = must(Posts.get(q.params.id)); if (p.status !== "fail") throw bad("Эта публикация не требует повтора"); send(p); r.json({ ok: true }); });
 app.delete("/api/posts/:id", (q, r) => { const p = must(Posts.get(q.params.id)); if (!["plan", "fail"].includes(p.status)) throw bad("Эту публикацию уже не отменить"); Posts.del(p.id); r.json({ ok: true }); });
-app.post("/api/test-render", (q, r) => r.json(enqueue("test", pick(q.body, ["channelId", "preset", "hypno"]), "Тест-рендер")));
+app.post("/api/test-render", (q, r) => r.json(enqueue("test", pick(q.body, ["channelId", "preset", "hypno", "game"]), "Тест-рендер")));
 
 /* ---------- Пресеты, залипалки, рекламодатели ---------- */
 const crud = (name, C, fields, fix = (x) => x) => { app.post(`/api/${name}`, (q, r) => r.json(C.add(fix(pick(q.body, fields))))); app.patch(`/api/${name}/:id`, (q, r) => r.json(must(C.set(q.params.id, fix(pick(q.body, fields)))))); app.delete(`/api/${name}/:id`, (q, r) => { must(C.del(q.params.id)); r.json({ ok: true }); }); };
-crud("presets", Presets, Object.keys(DEFAULT_PRESET)); crud("hypnos", Hypnos, ["name", "type", "palette", "glow", "seed", "params"]); crud("offers", Offers, ["name", "cpm", "views", "banner", "channels", "active", "link"]);
+crud("presets", Presets, Object.keys(DEFAULT_PRESET)); crud("hypnos", Hypnos, ["name", "type", "palette", "glow", "seed", "params"]); crud("offers", Offers, ["name", "cpm", "views", "banner", "chroma", "channels", "active", "link"]);
 
 /* ---------- Мои ИИ ---------- */
 const aiBody = (b, old) => { const a = pick(b, ["name", "color", "provider", "url", "model", "sttModel", "ttsModel", "voice", "prompt", "roles", "enabled"]); if (a.provider && !PROVIDERS[a.provider]) throw bad("Неизвестный тип ИИ"); if (a.url) { try { if (!/^https?:$/.test(new URL(a.url).protocol)) throw 0; } catch { throw bad("Проверь адрес: нужна ссылка http"); } } if (a.roles) a.roles = a.roles.filter((x) => ROLES[x]); if (typeof b.key === "string" && b.key.trim()) a.secret = seal(b.key.trim()); else if (old && a.url !== undefined && a.url !== old.url && old.secret) a.secret = null; return a; };
