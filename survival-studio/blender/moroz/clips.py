@@ -17,7 +17,7 @@ def clip(pre, sid):
     def one(i):
         im = Image.open(fs[i]).convert('RGB').crop((0, 0, W, H)); im = peep(im, seed=i) if sid in PEEP else im; im.save(f'{t}/p/{i+1:04d}.png', compress_level=1)
     with ThreadPoolExecutor(4) as ex: list(ex.map(one, range(N)))
-    g = GM.get(sid, 1.0); vf = f'hqdn3d=1.2:1.0:2.5:2.5,scale=1080:1920:flags=lanczos,cas=.40,eq=gamma={g}:saturation=1.03,noise=alls=4:allf=t,format=yuv420p'
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-framerate', '30', '-i', t+'/p/%04d.png', '-vf', vf, '-c:v', 'libx264', '-preset', 'fast', '-crf', '15', '-g', '15', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', f'{OUT}/{sid}.mp4'], check=True); shutil.rmtree(t); print(sid, 'шаг', step, 'кадров', N, os.path.getsize(f'{OUT}/{sid}.mp4')//1024, 'КБ', flush=True)
+    g = GM.get(sid, 1.0); vf = f'hqdn3d=1.2:1.0:2.5:2.5,scale=1080:1920:flags=lanczos,cas=.40,eq=gamma={g}:saturation=1.03,format=yuv420p'
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-framerate', '30', '-i', t+'/p/%04d.png', '-vf', vf, '-c:v', 'libx264', '-preset', 'fast', '-crf', '14', '-g', '15', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', f'{OUT}/{sid}.mp4'], check=True); shutil.rmtree(t); print(sid, 'шаг', step, 'кадров', N, os.path.getsize(f'{OUT}/{sid}.mp4')//1024, 'КБ', flush=True)
 if __name__ == '__main__':
     for sid in sys.argv[2:] or SH: clip(sys.argv[1], sid)
