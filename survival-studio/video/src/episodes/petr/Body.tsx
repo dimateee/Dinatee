@@ -37,7 +37,7 @@ export const Sentry: React.FC<{ id: string; p: BodyP }> = ({ id, p }) => {
   const aL = <Arm sh={[-158, 74 - b * 3]} a={p.L} len={[138, 132]} w={[104, 96, 84]} fill="url(#greenS)" cuff="url(#red)" bend={1} />, aR = <Arm sh={[158, 74 - b * 3]} a={p.R} len={[138, 132]} w={[104, 96, 84]} fill="url(#greenS)" cuff="url(#red)" bend={-1} />;
   return (
     <g transform={`rotate(${p.lean ?? 0} 0 660)`}>
-      {p.legs !== false && <g><Boot x={-84 + s.lx} y={672 + s.ly} s={-1} /><Boot x={84 + s.rx} y={672 + s.ry} s={1} /></g>}
+      {p.legs !== false && <g transform={`rotate(${-(p.lean ?? 0)} 0 660)`}><Boot x={-84 + s.lx} y={672 + s.ly} s={-1} /><Boot x={84 + s.rx} y={672 + s.ry} s={1} /></g>}
       <g transform={`translate(0,${(p.squash ?? 0) * 40})`}>
         <Cut d={CAPE_S} fill="url(#redD)" tex="wvd" sw={9} />
         <g transform={`translate(0,${-b * 2}) scale(${1 + b * 0.008},${1 - (p.squash ?? 0) * 0.06})`}>
@@ -78,7 +78,7 @@ export const Tsar: React.FC<{ id: string; p: TsarP }> = ({ id, p }) => {
   if (p.only) return <g transform={`rotate(${p.lean ?? 0} 0 1120)`}>{p.only === "L" ? aL : aR}</g>;
   return (
     <g transform={`rotate(${p.lean ?? 0} 0 1120)`}>
-      {p.legs !== false && <g><Boot x={-96 + s.lx} y={1120 + s.ly} s={-1} tall k={s.ls} /><Boot x={96 + s.rx} y={1120 + s.ry} s={1} tall k={s.rs} /></g>}
+      {p.legs !== false && <g transform={`rotate(${-(p.lean ?? 0)} 0 1120)`}><Boot x={-96 + s.lx} y={1120 + s.ly} s={-1} tall k={s.ls} /><Boot x={96 + s.rx} y={1120 + s.ry} s={1} tall k={s.rs} /></g>}
       <Cut d={CLOAK} fill="url(#cloakD)" tex="wvd" sw={9} />
       <g transform={`translate(0,${-b * 2.5}) scale(${1 + b * 0.007},1)`}>
         <Cut d={COAT_P} fill="url(#green)" tex="wv" sw={9}>
