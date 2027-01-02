@@ -3,7 +3,7 @@ import { INK, lerp, pt, rng } from "./lib";
 
 /* Лицо: начало координат — центр головы, ширина ~390, высота ~420. yaw −1…1 — поворот, глаза опережают голову в сценах. */
 export type Mouth = { open?: number; w?: number; curve?: number; kind?: "norm" | "wavy" | "grit"; dx?: number };
-export type FaceP = { yaw?: number; pitch?: number; gx?: number; gy?: number; lid?: number; low?: number; brow?: number; browA?: number; iris?: number; mouth?: Mouth; cold?: number; f?: number; wide?: number };
+export type FaceP = { yaw?: number; pitch?: number; gx?: number; gy?: number; lid?: number; low?: number; brow?: number; browA?: number; iris?: number; mouth?: Mouth; cold?: number; f?: number; wide?: number; tash?: number };
 type Who = "S" | "P";
 
 const IR = (() => { const r = rng(91); return Array.from({ length: 34 }, (_, i) => ({ a: (i / 34) * 360 + r() * 6, l: 0.55 + r() * 0.4, w: 1.2 + r() * 2.2, k: r() })); })();
@@ -30,7 +30,8 @@ const Eye: React.FC<{ who: Who; id: string; x: number; y: number; sx: number; p:
         {lid > 0.01 && <g><path d={`M${-r - 8},${-ry - 30} H${r + 8} V${ly + slope} Q0,${ly + lid * 26 + 2} ${-r - 8},${ly - slope} Z`} fill={skin} /><path d={`M${-r - 8},${ly - slope - 13} Q0,${ly + lid * 26 - 12} ${r + 8},${ly + slope - 13}`} fill="none" stroke={sh} strokeWidth={4} opacity={0.8} /><path d={`M${r + 8},${ly + slope} Q0,${ly + lid * 26 + 2} ${-r - 8},${ly - slope}`} fill="none" stroke={INK} strokeWidth={9} /></g>}
         {low > 0.01 && <g><path d={`M${-r - 8},${ry + 30} H${r + 8} V${by} Q0,${by - 16 * low - 4} ${-r - 8},${by} Z`} fill={skin} /><path d={`M${-r - 8},${by} Q0,${by - 16 * low - 4} ${r + 8},${by}`} fill="none" stroke={INK} strokeWidth={6} /></g>}
       </g>
-      <ellipse rx={r} ry={ry} fill="none" stroke={INK} strokeWidth={6} />
+      {lid > 0.93 && <g><ellipse rx={r} ry={ry} fill={skin} /><path d={`M${-r * 0.72},${-ry * 0.42} Q0,${-ry * 0.78} ${r * 0.72},${-ry * 0.42}`} fill="none" stroke={sh} strokeWidth={5} strokeLinecap="round" /><path d={`M${-r * 0.9},${ry * 0.16} Q0,${ry * 0.78} ${r * 0.9},${ry * 0.16}`} fill="none" stroke={INK} strokeWidth={11} strokeLinecap="round" /><g stroke={INK} strokeWidth={5} strokeLinecap="round">{[-0.6, -0.22, 0.22, 0.6].map((q) => <line key={q} x1={q * r} y1={ry * (0.47 - Math.abs(q) * 0.26)} x2={q * r * 1.16} y2={ry * (0.74 - Math.abs(q) * 0.3)} />)}</g></g>}
+      <ellipse rx={r} ry={ry} fill="none" stroke={INK} strokeWidth={6} opacity={lid > 0.93 ? 0.35 : 1} />
       <path d={`M${-r},${-4} A${r},${ry} 0 0 1 ${r},${-4}`} fill="none" stroke={INK} strokeWidth={10} strokeLinecap="round" />
       <g stroke={INK} strokeWidth={4.5} strokeLinecap="round">{[0, 1, 2, 3].map((i) => { const a = (-150 + i * 15) * (Math.PI / 180), c = side < 0 ? Math.cos(a) : -Math.cos(a), s = Math.sin(a); return <line key={i} x1={c * r} y1={s * ry} x2={c * (r + 15)} y2={s * (ry + 13)} />; })}</g>
     </g>
@@ -105,7 +106,7 @@ export const Face: React.FC<{ who: Who; id: string; p: FaceP; hat?: React.ReactN
       })()}
       {!muffled && <MouthS id={id + "m"} m={{ ...(p.mouth ?? {}), dx: hx + y * 12 + (p.mouth?.dx ?? 0) }} y={(S ? 152 : 168) + hy * 0.9} f={f} k={S ? 1 : 0.95} />}
       {/* усы Петра: тонкие, кончики вверх */}
-      {!S && !muffled && ([-1, 1] as const).map((s) => { const k = sq(s), my = 138 + hy, tw = Math.sin(f * 0.23) * 2; return <g key={s} transform={`translate(${hx + y * 10},${my}) scale(${s * k},1)`}><path d={`M2,-7 C26,-22 62,-8 84,-14 C102,-20 112,-38 ${116 + tw},${-58} C${124},-26 106,8 76,12 C48,16 18,14 2,8 Z`} fill="#22130e" stroke={INK} strokeWidth={5.5} strokeLinejoin="round" /><path d={`M14,-4 C40,-10 66,2 92,-10 M20,5 C44,4 66,8 84,2`} fill="none" stroke="#6d4733" strokeWidth={3.4} strokeLinecap="round" /></g>; })}
+      {!S && !muffled && ([-1, 1] as const).map((s) => { const k = sq(s), my = 138 + hy, tw = Math.sin(f * 0.23) * 2, tu = p.tash ?? 0; return <g key={s} transform={`translate(${hx + y * 10},${my}) scale(${s * k},1) rotate(${-tu * 16}) scale(${1 + tu * 0.12},1)`}><path d={`M2,-7 C26,-22 62,-8 84,-14 C102,-20 112,-38 ${116 + tw},${-58} C${124},-26 106,8 76,12 C48,16 18,14 2,8 Z`} fill="#22130e" stroke={INK} strokeWidth={5.5} strokeLinejoin="round" /><path d={`M14,-4 C40,-10 66,2 92,-10 M20,5 C44,4 66,8 84,2`} fill="none" stroke="#6d4733" strokeWidth={3.4} strokeLinecap="round" /></g>; })}
       {over}
       {hat && <g transform={`translate(${hx * 0.35},${hy * 0.7})`}>{hat}</g>}
     </g>

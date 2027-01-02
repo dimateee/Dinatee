@@ -68,12 +68,14 @@ const fur = (s: 1 | -1, seed: number) => [0, 1, 2].flatMap((j) => tufts([[s * (6
 const FC_L = fur(-1, 51), FC_R = fur(1, 63), FURB = (s: number) => `M${s * 40},10 C${s * 120},4 ${s * 200},40 ${s * 236},110 C${s * 262},160 ${s * 262},210 ${s * 240},232 C${s * 190},220 ${s * 176},170 ${s * 130},132 C${s * 96},112 ${s * 60},104 ${s * 44},92 Z`;
 const CLOAK = "M-130,20 C-230,60 -262,170 -276,330 C-292,560 -318,800 -330,940 C-200,990 200,990 330,940 C318,800 292,560 276,330 C262,170 230,60 130,20 Z";
 const COAT_P = "M-120,10 C-172,24 -200,64 -202,120 L-180,420 L-250,860 C-160,900 160,900 250,860 L180,420 L202,120 C200,64 172,24 120,10 Q0,56 -120,10 Z";
-export type TsarP = BodyP & { hid?: number; cloak?: "closed" | "open"; scarfOff?: boolean };
+export type TsarP = BodyP & { hid?: number; cloak?: "closed" | "open"; front?: "L" | "R" | "both"; hide?: "L" | "R"; only?: "L" | "R"; al?: number };
 /** hid=1 — закутан: шарф до глаз, шляпа надвинута; cloak closed — запахнут в епанчу */
 export const Tsar: React.FC<{ id: string; p: TsarP }> = ({ id, p }) => {
   const b = p.br ?? 0, hid = p.hid ?? 0, s = p.step ?? { lx: 0, ly: 0, rx: 0, ry: 0 }, cl = p.cloak ?? "open", y = p.face.yaw ?? 0;
-  const A = { len: [190, 184] as [number, number], w: [112, 102, 88] as [number, number, number], fill: "url(#greenS)", cuff: "url(#red)", big: true };
-  const arms = <><Arm sh={[-164, 92 - b * 3]} a={p.L} bend={1} {...A} /><Arm sh={[164, 92 - b * 3]} a={p.R} bend={-1} {...A} /></>;
+  const al = p.al ?? 1, A = { len: [190 * al, 184 * al] as [number, number], w: [112, 102, 88] as [number, number, number], fill: "url(#greenS)", cuff: "url(#red)", big: true };
+  const aL = <Arm sh={[-164, 92 - b * 3]} a={p.L} bend={1} {...A} />, aR = <Arm sh={[164, 92 - b * 3]} a={p.R} bend={-1} {...A} />, fr = p.front;
+  const arms = <>{p.hide !== "L" && fr !== "L" && fr !== "both" && aL}{p.hide !== "R" && fr !== "R" && fr !== "both" && aR}</>;
+  if (p.only) return <g transform={`rotate(${p.lean ?? 0} 0 1120)`}>{p.only === "L" ? aL : aR}</g>;
   return (
     <g transform={`rotate(${p.lean ?? 0} 0 1120)`}>
       {p.legs !== false && <g><Boot x={-96 + s.lx} y={1120 + s.ly} s={-1} tall k={s.ls} /><Boot x={96 + s.rx} y={1120 + s.ry} s={1} tall k={s.rs} /></g>}
@@ -94,12 +96,13 @@ export const Tsar: React.FC<{ id: string; p: TsarP }> = ({ id, p }) => {
       {/* епанча: полы */}
       {cl === "closed" ? <g>{<Cut d="M-130,20 C-232,60 -264,170 -278,330 C-294,560 -320,800 -332,940 C-220,985 -60,990 46,972 C20,760 16,420 30,120 L20,40 Z" fill="url(#cloak)" tex="wv" sw={9}><path d="M-190,160 C-216,380 -230,660 -246,930 M-110,180 C-120,440 -126,700 -130,960 M-40,200 C-46,500 -40,760 -24,970" fill="none" stroke="#150c20" strokeWidth={8} opacity={0.6} strokeLinecap="round" /><path d="M-206,170 C-232,390 -246,670 -262,920" fill="none" stroke="#a08bbd" strokeWidth={6} opacity={0.35} strokeLinecap="round" /></Cut>}<Cut d="M130,20 C232,60 264,170 278,330 C294,560 320,800 332,940 C220,985 120,990 40,974 C16,760 12,420 22,120 L30,40 Z" fill="url(#cloak)" tex="wv" sw={9}><path d="M190,160 C216,380 230,660 246,930 M110,180 C120,440 130,700 140,960" fill="none" stroke="#150c20" strokeWidth={8} opacity={0.6} strokeLinecap="round" /></Cut></g>
         : ([-1, 1] as const).map((q) => <g key={q} transform={`scale(${q},1)`}><Cut d="M124,18 C232,60 264,170 278,330 C294,560 320,800 332,940 C300,958 270,964 244,968 C262,720 244,420 206,210 C190,130 160,70 124,18 Z" fill="url(#cloak)" tex="wv" sw={9}><path d="M236,200 C262,400 280,660 290,940" fill="none" stroke="#150c20" strokeWidth={8} opacity={0.6} strokeLinecap="round" /></Cut></g>)}
-      {cl === "closed" ? <g opacity={p.L.k === "rest" ? 0 : 1}>{p.L.k !== "rest" && arms}</g> : arms}
+      {cl !== "closed" && arms}
       <g><path d={FURB(-1)} fill="#4a3122" stroke={INK} strokeWidth={9} strokeLinejoin="round" /><path d={FURB(1)} fill="#4a3122" stroke={INK} strokeWidth={9} strokeLinejoin="round" /><Tufts t={FC_L} sw={3.4} ink="#24120a" /><Tufts t={FC_R} sw={3.4} ink="#24120a" /></g>
       <g transform={`translate(0,${-b * 2})`}><Cut d="M-74,-26 C-30,14 30,14 74,-26 L82,26 C30,62 -30,62 -82,26 Z" fill="url(#linen)" sw={7} />{!hid && <path d="M-10,42 L-62,136 L-24,122 L0,150 L22,120 L60,132 L12,42 Z" fill="url(#linen)" stroke={INK} strokeWidth={7} strokeLinejoin="round" />}</g>
       <g transform={`translate(${p.hx ?? 0},${-208 + (p.hy ?? 0) - b * 3}) rotate(${p.hr ?? 0} 0 200)`}>
         <Face who="P" id={id} p={p.face} muffled={hid > 0} bald={hid > 0} back={hid > 0 ? <path d="M-150,300 C-250,250 -286,80 -262,-70 C-250,-150 -190,-190 0,-196 C190,-190 250,-150 262,-70 C286,80 250,250 150,300 Z" fill="url(#cloakD)" stroke={INK} strokeWidth={9} /> : undefined} over={hid > 0 ? <><path d="M-178,-112 H178 L172,50 C90,74 -90,74 -172,50 Z" fill="#170b14" opacity={0.93} />{([-1, 1] as const).map((q) => { const o = 1 - Math.min(1, p.face.lid ?? 0); return <g key={q} transform={`translate(${q * 72 + y * 44 + (p.face.gx ?? 0) * 12},${-6 + (p.face.gy ?? 0) * 9}) rotate(${q * (p.face.browA ?? 0) * 12})`}><ellipse rx={25} ry={11 * o} fill="#fff3d6" /><circle r={8.5 * Math.min(1, o * 1.4)} fill="#3a1a0a" /></g>; })}<Scarf y={y} f={p.f} open={p.face.mouth?.open ?? 0} /></> : undefined} hat={<g transform={`translate(0,${(p.hat?.dy ?? 0) + hid * 92}) rotate(${p.hat?.r ?? 0})`}><Tricorn kind="P" trim="gold" yaw={y} snow={p.hat?.snow} /></g>} />
       </g>
+      {(fr === "L" || fr === "both") && aL}{(fr === "R" || fr === "both") && aR}
     </g>
   );
 };
@@ -123,5 +126,15 @@ export const SentryBack: React.FC<{ br?: number; hr?: number; snow?: number }> =
       <Cut d="M-26,170 C-40,250 -30,340 0,400 C30,340 40,250 26,170 Z" fill="#c56c22" sw={8}><path d="M-10,190 C-16,260 -10,320 0,370 M12,190 C18,260 10,310 4,350" fill="none" stroke="#8d4416" strokeWidth={5} /></Cut><path d="M-8,192 C-30,160 -84,164 -74,196 C-84,232 -30,226 -8,200 C14,226 84,232 74,196 C84,164 30,160 8,192 Z" fill="url(#felt)" stroke={INK} strokeWidth={7} strokeLinejoin="round" />
       <g transform="translate(0,-4)"><Tricorn kind="S" trim="linen" snow={snow} bare /></g>
     </g>
+  </g>
+);
+
+/** Пётр со спины: епанча, кудри, треуголка */
+export const TsarBack: React.FC<{ br?: number; hr?: number; lean?: number; step?: { lx: number; ly: number; rx: number; ry: number } }> = ({ br = 0, hr = 0, lean = 0, step: s = { lx: 0, ly: 0, rx: 0, ry: 0 } }) => (
+  <g transform={`rotate(${lean} 0 1120)`}>
+    <Boot x={-90 + s.lx} y={1120 + s.ly} s={-1} tall /><Boot x={90 + s.rx} y={1120 + s.ry} s={1} tall />
+    <Cut d={CLOAK} fill="url(#cloak)" tex="wv" sw={9}><path d="M-170,160 C-206,420 -226,700 -240,950 M-70,180 C-84,460 -90,720 -92,970 M60,180 C76,460 82,720 86,970 M166,160 C204,420 226,700 240,950" fill="none" stroke="#150c20" strokeWidth={9} opacity={0.6} strokeLinecap="round" /><path d="M-186,180 C-222,430 -242,700 -256,930" fill="none" stroke="#a08bbd" strokeWidth={6} opacity={0.35} strokeLinecap="round" /></Cut>
+    <g><path d={FURB(-1)} fill="#4a3122" stroke={INK} strokeWidth={9} /><path d={FURB(1)} fill="#4a3122" stroke={INK} strokeWidth={9} /><path d="M-130,20 C-60,-10 60,-10 130,20 L120,140 C60,170 -60,170 -120,140 Z" fill="#6b4a33" stroke={INK} strokeWidth={9} strokeLinejoin="round" /><Tufts t={FC_L} sw={3.4} ink="#24120a" /><Tufts t={FC_R} sw={3.4} ink="#24120a" /></g>
+    <g transform={`translate(0,${-208 - br * 3}) rotate(${hr} 0 200)`}><Cut d="M-210,-90 C-214,-230 214,-230 210,-90 C262,-52 262,18 232,44 C284,76 280,142 240,162 C288,192 276,256 222,264 C206,300 150,304 120,276 C80,306 30,302 0,280 C-30,302 -80,306 -120,276 C-150,304 -206,300 -222,264 C-276,256 -288,192 -240,162 C-280,142 -284,76 -232,44 C-262,18 -262,-52 -210,-90 Z" fill="url(#hairP)" sw={9}>{[-170, -110, -50, 10, 70, 130, 184].map((x, i) => <g key={x} fill="none" strokeLinecap="round"><path d={`M${x * 0.8},-120 C${x + 24},-40 ${x - 30},20 ${x + 8},90 C${x + 36},150 ${x - 20},190 ${x + 6},252`} stroke="#120805" strokeWidth={9} opacity={0.7} /><path d={`M${x * 0.8 + 8},-116 C${x + 32},-40 ${x - 22},20 ${x + 16},90 C${x + 44},150 ${x - 12},190 ${x + 12},246`} stroke="#8a5a3c" strokeWidth={4} opacity={i % 2 ? 0.9 : 0.5} /></g>)}</Cut><Tricorn kind="P" trim="gold" bare /></g>
   </g>
 );

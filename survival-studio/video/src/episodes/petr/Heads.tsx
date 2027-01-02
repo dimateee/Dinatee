@@ -1,7 +1,7 @@
 import React from "react";
 import { AbsoluteFill } from "remotion";
 import { useFonts } from "../../useFonts";
-import { Defs, INK } from "./lib"; import { Face, FaceP } from "./Face"; import { Tricorn } from "./Hats"; import { Sentry, Tsar } from "./Body"; import { S23, Petr1 } from "./Petr1"; import { Snow } from "./Bg";
+import { Defs, INK } from "./lib"; import { Face, FaceP } from "./Face"; import { Tricorn } from "./Hats"; import { Sentry, Tsar } from "./Body"; import { S26 } from "./Shots2"; import { Snow } from "./Bg";
 import type { HandK } from "./Props";
 /* Лист персонажей: анфас, три четверти, позы из сценария, четыре выражения */
 const T: React.FC<{ x: number; y: number; s?: number; c?: string; children: string }> = ({ x, y, s = 40, c = "#fff", children }) => <text x={x} y={y} fontFamily="Inter Display" fontWeight={900} fontSize={s} fill={c} stroke={INK} strokeWidth={s * 0.2} paintOrder="stroke" textAnchor="middle">{children}</text>;
@@ -14,5 +14,4 @@ export const PetrHeads: React.FC = () => { useFonts(); const H = arm(176, 236, "
     {([["закутан", { hid: 1, cloak: "closed", face: { browA: 0.8, lid: 0.1 }, L: R, R: R }], ["анфас", { face: { mouth: { curve: 0.3 } }, L: arm(-236, 436, "fist"), R: arm(236, 436, "fist") }], ["три четверти", { face: { yaw: -0.8, gx: -0.6 }, L: arm(-240, 440, "rest"), R: arm(236, 436, "fist") }], ["поднял руку", { face: { browA: 0.6, gy: 0.5 }, L: arm(-240, 440, "rest"), R: arm(330, -60, "open", { b: 1 }) }]] as const).map(([n, p], i) => <g key={n}><g transform={`translate(${330 + i * 640},1810) scale(.745)`}><Tsar id={"p" + i} p={{ f: 0, ...(p as any) }} /></g><T x={330 + i * 640} y={2732}>{n}</T></g>)}
     {EX.map(([a, p, b, q], i) => <g key={a}><g transform={`translate(${200 + i * 372},3060) scale(.58)`}><Face who="S" id={"e" + i} p={p} hat={<Tricorn kind="S" trim="linen" />} /></g><T x={200 + i * 372} y={3262} s={36}>{a}</T><g transform={`translate(${1690 + i * 372},3060) scale(.58)`}><Face who="P" id={"q" + i} p={q} hat={<Tricorn kind="P" trim="gold" />} /></g><T x={1690 + i * 372} y={3262} s={36}>{b}</T></g>)}
   </svg></AbsoluteFill>); };
-export const PetrKeys: React.FC = () => <AbsoluteFill><svg viewBox="0 0 1080 1920" width={1080} height={1920}><Defs /><S23 f={22} g={990} /><Snow f={990} /></svg></AbsoluteFill>;
-void Petr1;
+export const PetrKeys: React.FC = () => <AbsoluteFill><svg viewBox="0 0 1080 1920" width={1080} height={1920}><Defs /><S26 f={26} g={990} /><Snow f={990} /></svg></AbsoluteFill>;

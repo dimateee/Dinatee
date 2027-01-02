@@ -1,0 +1,25 @@
+import React from "react";
+import { INK, outC, rng } from "./lib";
+
+/* Общее для планов: позы, тени, снежная пыль, лучи, капли. */
+export type S = React.FC<{ f: number; g: number }>;
+export const Shad: React.FC<{ rx: number; ry: number; y: number }> = ({ rx, ry, y }) => <ellipse cx={0} cy={y} rx={rx} ry={ry} fill="url(#shad)" />;
+export const REST = { h: [-196, 300] as [number, number], k: "rest" as const }, HOLD = { h: [176, 236] as [number, number], k: "fist" as const, b: 1, r: -60 }, GUN = { x: 214, y: 196, r: -86 };
+export const NO = { h: [0, 0] as [number, number], k: "rest" as const };
+/** тень великана: шляпа, голова, плечи */
+export const Giant: React.FC<{ x: number; y: number; k: number; o: number }> = ({ x, y, k, o }) => <path transform={`translate(${x},${y}) scale(${k})`} opacity={o} fill="#0a1434" d="M-300,-170 C-240,-250 -150,-262 -140,-250 C-130,-350 -80,-380 0,-380 C80,-380 130,-350 140,-250 C150,-262 240,-250 300,-170 C250,-130 200,-110 176,-104 C186,0 170,110 150,160 C240,190 290,280 310,420 L380,1700 H-380 L-310,420 C-290,280 -240,190 -150,160 C-170,110 -186,0 -176,-104 C-200,-110 -250,-130 -300,-170 Z" />;
+export const Puff: React.FC<{ x: number; y: number; q: number; k?: number }> = ({ x, y, q, k = 1 }) => q < 0 || q > 16 ? null : <g opacity={1 - q / 16}>{(() => { const r = rng(7); return Array.from({ length: 16 }, (_, i) => { const a = Math.PI * (1 + r()), v = (60 + r() * 130) * k, t = outC(q / 16); return <circle key={i} cx={x + Math.cos(a) * v * t * 1.6} cy={y + Math.sin(a) * v * t + q * q * 0.5 * k} r={(6 + r() * 15) * k * (1 - q / 24)} fill="#fff" stroke="#7d9cc6" strokeWidth={3} />; }); })()}</g>;
+
+export const AIM = (k: number, j = 0) => ({ L: { h: [40, 244 + j] as [number, number], k: "fist" as const, b: -1, r: 10 }, R: { h: [176, 92 + j] as [number, number], k: "fist" as const, b: 1, r: 40 }, gun: { x: 62, y: 222 + j, r: -49 + k, front: "both" as const } });
+export const Icicle: React.FC<{ x: number; y: number; k: number }> = ({ x, y, k }) => <path d={`M${x - 11},${y} L${x},${y + 56 * k} L${x + 11},${y} Z`} fill="url(#ice)" stroke={INK} strokeWidth={4.5} strokeLinejoin="round" />;
+
+/** лучи: резкая вспышка удивления или славы */
+export const Rays: React.FC<{ a: string; b: string; f: number; x?: number; y?: number; n?: number; sp?: number }> = ({ a, b, f, x = 540, y = 700, n = 22, sp = 0.25 }) => <g><rect x={-400} y={-400} width={1900} height={2800} fill={a} /><g transform={`translate(${x},${y}) rotate(${f * sp})`}>{Array.from({ length: n }, (_, i) => { const t = (i / n) * 2 * Math.PI, d = Math.PI / n / 1.05, R = 2200; return <path key={i} d={`M0,0 L${Math.cos(t - d / 2) * R},${Math.sin(t - d / 2) * R} L${Math.cos(t + d / 2) * R},${Math.sin(t + d / 2) * R} Z`} fill={b} />; })}</g></g>;
+/** капля пота или слеза: набухает, срывается, стекает */
+export const Drop: React.FC<{ x: number; y: number; f: number; per?: number; ph?: number; k?: number; len?: number }> = ({ x, y, f, per = 34, ph = 0, k = 1, len = 130 }) => { const q = ((f + ph) % per) / per; if (f + ph < 0) return null; const g = Math.min(1, q / 0.3), t = Math.max(0, (q - 0.3) / 0.7), o = t > 0.8 ? (1 - t) / 0.2 : 1; return <g transform={`translate(${x},${y + t * t * len}) scale(${k * g})`} opacity={o}><path d="M0,-30 C16,-6 22,6 22,16 C22,32 10,40 0,40 C-10,40 -22,32 -22,16 C-22,6 -16,-6 0,-30 Z" fill="url(#tear)" stroke={INK} strokeWidth={5} strokeLinejoin="round" /><ellipse cx={-7} cy={16} rx={5} ry={9} fill="#fff" opacity={0.9} /></g>; };
+/** летящий шарф: лента с вязкой */
+export const Ribbon: React.FC<{ p: [number, number][]; w?: number }> = ({ p, w = 150 }) => { const d = p.map((q, i) => i === 0 ? `M${q[0]},${q[1]}` : i < p.length - 1 ? `Q${q[0]},${q[1]} ${(q[0] + p[i + 1][0]) / 2},${(q[1] + p[i + 1][1]) / 2}` : `L${q[0]},${q[1]}`).join(" "); return <g fill="none" strokeLinejoin="round"><path d={d} stroke={INK} strokeWidth={w + 20} /><path d={d} stroke="#d98d2e" strokeWidth={w} /><path d={d} stroke="url(#knit)" strokeWidth={w} /><path d={d} stroke="#a5261f" strokeWidth={w} strokeDasharray="26 34 26 260" opacity={0.9} /><path d={d} stroke="#ffe3a8" strokeWidth={8} opacity={0.35} transform={`translate(-14,${-w * 0.34})`} /></g>; };
+/** звёздочка удара */
+export const Burst: React.FC<{ x: number; y: number; r: number; c?: string; rot?: number }> = ({ x, y, r, c = "#ffd93b", rot = 0 }) => <path transform={`translate(${x},${y}) rotate(${rot})`} d={Array.from({ length: 24 }, (_, i) => { const a = (i / 24) * 2 * Math.PI, q = i % 2 ? r * 0.55 : r * (0.85 + 0.3 * ((i * 7) % 5) / 5); return `${i ? "L" : "M"}${Math.cos(a) * q},${Math.sin(a) * q}`; }).join(" ") + " Z"} fill={c} stroke={INK} strokeWidth={12} strokeLinejoin="round" />;
+/** точка кадра → координаты фигуры (с учётом наклона вокруг опоры) */
+export const loc = (X: number, Y: number, cx: number, cy: number, s: number, lean: number, piv: number): [number, number] => { const a = (-lean * Math.PI) / 180, x = (X - cx) / s, y = (Y - cy) / s - piv; return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a) + piv]; };
