@@ -113,6 +113,6 @@ input[type=color]{width:52px;height:38px;border:1px solid var(--line);border-rad
 
 /* Пора выложить: ручная публикация */
 .due>div{align-items:center}.up{text-transform:uppercase;font-weight:750;letter-spacing:.01em}.nav b.hotn{background:var(--red);color:#fff;border-radius:99px;padding:1px 8px}
-.hand{display:grid;grid-template-columns:150px 1fr;gap:16px}.hand video{width:150px;border-radius:12px;background:#000;display:block}.hand textarea{min-height:140px}
+.hand{display:grid;grid-template-columns:150px 1fr;gap:16px}.hand video{width:150px;border-radius:12px;background:#000;display:block}.hand textarea{min-height:140px;field-sizing:content}
 details summary{cursor:pointer}
-@media(max-width:480px){.hand{grid-template-columns:110px 1fr}.hand video{width:110px}}
+@media(max-width:480px){.hand{grid-template-columns:110px 1fr}.hand video{width:110px}.hand textarea{min-height:190px}}

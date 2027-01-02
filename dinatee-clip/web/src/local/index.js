@@ -13,6 +13,7 @@ import { userFont } from "../canvas.jsx";
 import { NO_YOUTUBE, check, clipFile, live, openLive, openVod, viewerClips, vods } from "./channel.js";
 import { findRelay, grab, relay, sleep, social as net } from "./net.js";
 import { blobOf, drop, openStore, put, saveState, urlOf } from "./store.js";
+import { describe, factsOf, rewrite } from "../../../shared/post.js";
 import { lengthOf, openTape, recordLive } from "./tape.js";
 import { PAD, able, cutRaw, loudness, open, openAsset, pack, pcm, picture, render, shots } from "./video.js";
 
@@ -29,11 +30,14 @@ async function start() {
   // Видео по ссылке можно взять снова, поэтому такие задачи продолжаем. Файл с компьютера страница уже забыла
   for (const j of S.jobs) if (["run", "wait"].includes(j.status)) { const r = j.type === "process" && find("recordings", j.recordingId); merged(j, r && (r.url || r.latest) && (j.tries || 0) < 2 ? { status: "wait", stage: "", tries: (j.tries || 0) + 1 } : { status: "stop", stage: "" }); }
   for (const c of S.clips) if (["render", "wait"].includes(c.status)) merged(c, urlOf("clip-" + c.id) ? { status: "ready" } : { status: "fail", error: "Страницу закрыли до конца монтажа. Нажми «Перемонтировать»" });
+  // Старым клипам без описания дописываем его один раз
+  for (const c of S.clips) if (c.variant == null) merged(c, { variant: 0, ...(c.caption || c.tags?.length ? {} : describe(facts(c))) });
   for (const p of S.posts) if (p.status === "sending") merged(p, { status: "fail", error: "Страницу закрыли во время отправки. Проверь, вышел ли ролик" }); for (const c of S.channels) c.onAir = false;
   S.files.filter((f) => f.kind === "font").forEach(userFont); addEventListener("beforeunload", (e) => { if (!leaving && (S.jobs.some((j) => ["run", "wait"].includes(j.status)) || S.posts.some((p) => p.status === "sending") || recorders.size)) e.preventDefault(); });
   setTimeout(pump); background(); startBot();
 }
 let leaving = false;
+const facts = (c) => factsOf(c, find("channels", c.channelId), find("recordings", c.recordingId));
 const PAUSE = "Пауза: трафик Netlify за месяц дошёл до предела. Предел меняется в разделе «Каналы»";
 // Трафик через Netlify за месяц (месяц по UTC). У предела встают эфиры и «все видео», ручная нарезка работает
 const traffic = () => { const month = new Date().toISOString().slice(0, 7); if (S.traffic.month !== month) merged(S.traffic, { month, bytes: 0 }); return S.traffic; }, full = () => traffic().cap > 0 && traffic().bytes >= traffic().cap * 1e9;
@@ -47,7 +51,7 @@ function call(op, data, note = () => {}, move = [], signal) {
 const kill = (why) => { worker?.terminate(); worker = null; for (const p of pending.values()) p.no(why); pending.clear(); };
 let now = null, lang = "ru"; // остановка текущей задачи и язык речи
 // Одиночная ссылка: название и язык берём у самой записи
-const about = (rec, x) => { if (x.lang && find("channels", rec.channelId)?.platform === "link") lang = x.lang; if (x.title && /^(twitch\.tv|clips\.twitch\.tv|kick\.com)\//.test(rec.title)) { rec.title = x.title.slice(0, 200); for (const j of S.jobs) if (j.recordingId === rec.id) j.title = rec.title; } };
+const about = (rec, x) => { if (x.game) rec.game = x.game; if (x.by) rec.by = x.by; if (x.lang && find("channels", rec.channelId)?.platform === "link") lang = x.lang; if (x.title && /^(twitch\.tv|clips\.twitch\.tv|kick\.com)\//.test(rec.title)) { rec.title = x.title.slice(0, 200); for (const j of S.jobs) if (j.recordingId === rec.id) j.title = rec.title; } };
 merged(host, {
   signal: (s) => (now ? AbortSignal.any([s, now]) : s), key: (ai) => ai.key || S.keys[ai.id] || "", list: () => S.ais, note: (id, last) => { const a = find("ais", id); if (a) a.last = last; save(); }, speech: SPEECH_WEB,
   claude: async (o) => new (await import("@anthropic-ai/sdk")).default({ ...o, dangerouslyAllowBrowser: true }),
@@ -66,13 +70,13 @@ async function fromLink(url, rec, { stage, signal }) {
 // Дали только канал: свежая запись, которую ещё не резали. Не вышло (например, только для подписчиков), берём следующую, потом клипы зрителей
 async function latest(ch, rec, j, ctx) {
   const seen = new Set(S.recordings.filter((r) => r.channelId === ch.id).map((r) => r.url)), free = (l) => l.filter((x) => !seen.has(x.url)); let why; ctx.stage("Ищу последнее видео канала", 0);
-  for (const next of [async () => free(await vods(ch)).slice(0, 3), async () => free(await viewerClips(ch)).slice(0, 3)]) for (const v of await next()) { ctx.signal.throwIfAborted(); merged(rec, { url: v.url, title: v.title, viewer: v.kind === VIEWER }); j.title = `${ch.name}: ${v.title}`; try { return await fromLink(v.url, rec, ctx); } catch (e) { ctx.signal.throwIfAborted(); why = e; ctx.warn(`«${v.title}» не скачалось, беру следующее`); } }
+  for (const next of [async () => free(await vods(ch)).slice(0, 3), async () => free(await viewerClips(ch)).slice(0, 3)]) for (const v of await next()) { ctx.signal.throwIfAborted(); merged(rec, { url: v.url, title: v.title, game: v.game, viewer: v.kind === VIEWER }); j.title = `${ch.name}: ${v.title}`; try { return await fromLink(v.url, rec, ctx); } catch (e) { ctx.signal.throwIfAborted(); why = e; ctx.warn(`«${v.title}» не скачалось, беру следующее`); } }
   merged(rec, { url: null }); throw why || new Error(relay.on || ch.platform !== "twitch" ? "На канале нет новых видео. Выбери «Эфир», и клипы пойдут, когда канал выйдет в эфир" : "У канала нет новых клипов зрителей");
 }
 
 /* ---------- Задачи ---------- */
 const enqueue = (type, data, title) => { const j = { id: nid(), type, title, status: "wait", ...data }; S.jobs = [...S.jobs.slice(-40), j]; setTimeout(pump); save(); return j; };
-function processRecording(ch, { url, title, file, viewer = false, range, latest: l }) { const rec = { id: nid(), channelId: ch.id, url, range, viewer, latest: l, title: String(title || "Запись").slice(0, 200), status: "wait", created: Date.now() }; if (file) files.set(rec.id, file); S.recordings = [...S.recordings.slice(-300), rec]; return enqueue("process", { channelId: ch.id, recordingId: rec.id }, ch.platform === "link" ? rec.title : `${ch.name}: ${rec.title}`); }
+function processRecording(ch, { url, title, file, viewer = false, range, latest: l, game }) { const rec = { id: nid(), channelId: ch.id, url, range, viewer, latest: l, game, title: String(title || "Запись").slice(0, 200), status: "wait", created: Date.now() }; if (file) files.set(rec.id, file); S.recordings = [...S.recordings.slice(-300), rec]; return enqueue("process", { channelId: ch.id, recordingId: rec.id }, ch.platform === "link" ? rec.title : `${ch.name}: ${rec.title}`); }
 const startLatest = (ch) => { ch.mode = "vod"; return processRecording(ch, { title: "последнее видео", latest: true }); };
 async function pump() {
   if (running) return; running = true;
@@ -97,12 +101,12 @@ const WORK = {
       if (src.mute) warn("Звук этого видео браузер не читает, поэтому клипы без звука, а моменты взяты равномерно. Пересохрани видео в mp4 со звуком AAC"); else if (!src.sound) warn("В видео нет звука, поэтому моменты взяты равномерно");
       const hear = async (a, b, say) => { const wave = await src.wave(a, b); let packed; return first("stt", async (ai) => (ai.provider === "local" ? toWords(await host.hear(wave.slice(), ai.model, say)) : transcribe(ai, (packed ||= await pack(wave)), "sound.webm"))); };
       // Клип зрителей уже отобран людьми: берём из него один лучший отрезок без порога
-      const rules = rec.viewer ? { ...ch, strict: "custom", minScore: 0, limit: 1, title: rec.title.slice(0, 90) } : src.sound ? ch : { ...ch, strict: "custom", minScore: 0 };
+      const base = { ...ch, about: rec }, rules = rec.viewer ? { ...base, strict: "custom", minScore: 0, limit: 1, title: rec.title.slice(0, 90) } : src.sound ? base : { ...base, strict: "custom", minScore: 0 };
       const r = await findMoments({ duration: src.duration, audio: src.sound, loudness: () => src.loudness((p) => stage("Слушаю звук", 0.2 + p * 0.05), signal), hear, ai: { team, all, first, ask }, patience: { local: 120, cloud: 2400, spots: 1.4 } }, rules, { stage: (t, p) => stage(t, 0.25 + p * 0.25), warn }); signal.throwIfAborted();
       for (const [i, m] of r.moments.entries()) {
         const head = `Монтирую клип ${i + 1} из ${r.moments.length}`, at = (p, t = head) => stage(t, 0.5 + (0.5 * (i + p)) / r.moments.length); at(0); if (!find("channels", ch.id)) break;
         let part; try { part = await src.cut(m, (p) => at(p * 0.2, `Скачиваю кусок для клипа ${i + 1} из ${r.moments.length}`)); } catch (e) { signal.throwIfAborted(); console.warn(e); warn(msg(e)); continue; } const { raw, from } = part, id = nid();
-        const clip = { id, channelId: ch.id, recordingId: rec.id, status: "render", created: Date.now(), score: m.score, reason: m.reason, votes: m.votes, judges: m.judges, title: m.title, caption: m.caption || "", tags: m.tags || [], text: m.text, start: Math.max(0, +(m.start - from).toFixed(2)), end: +(m.end - from).toFixed(2), peak: m.peak - from, rawLen: Math.min(src.duration, m.end + PAD) - from, words: m.words.map((w) => ({ t: w.t, s: +(w.s - from).toFixed(2), e: +(w.e - from).toFixed(2) })).filter((w) => w.s >= 0) };
+        const clip = { id, channelId: ch.id, recordingId: rec.id, status: "render", created: Date.now(), score: m.score, reason: m.reason, votes: m.votes, judges: m.judges, title: m.title, caption: m.caption || "", tags: m.tags || [], variant: 0, game: rec.game, text: m.text, start: Math.max(0, +(m.start - from).toFixed(2)), end: +(m.end - from).toFixed(2), peak: m.peak - from, rawLen: Math.min(src.duration, m.end + PAD) - from, words: m.words.map((w) => ({ t: w.t, s: +(w.s - from).toFixed(2), e: +(w.e - from).toFixed(2) })).filter((w) => w.s >= 0) };
         await put("raw-" + id, raw); S.clips.push(clip); try { await build(clip, (p) => at(0.2 + p * 0.8)); made.push(id); } catch (e) { if (signal.aborted) { await remove(clip); throw e; } console.warn(e); warn(msg(e)); } save();
       }
       merged(rec, { status: "done", duration: r.duration }); navigator.storage?.persist?.(); if (made.length) notify(`${ch.name}: готово клипов: ${made.length}`);
@@ -141,13 +145,13 @@ async function watch(ch) {
     const on = await live(ch); if (!on) { const l = ch.air; if (l) await liveVod(ch, l, true); merged(ch, { onAir: false, airTitle: "", air: null }); return; }
     if (!ch.onAir) notify(`${ch.name} в эфире, начинаю резать`); merged(ch, { onAir: true, airTitle: on.title, airError: "" });
     // Twitch пишет запись эфира сразу. Режем её частями: так трафика в разы меньше, чем писать поток самим
-    if (on.vod) { if (ch.air?.vod !== on.vod) { const { duration } = await lengthOf(await openVod(on.vod)); ch.air = { vod: on.vod, title: on.title, at: Math.max(0, duration - LIVE * 60), n: 0 }; } return liveVod(ch, ch.air, false); }
+    if (on.vod) { if (ch.air?.vod !== on.vod) { const { duration } = await lengthOf(await openVod(on.vod)); ch.air = { vod: on.vod, title: on.title, game: on.game, at: Math.max(0, duration - LIVE * 60), n: 0 }; } return liveVod(ch, ch.air, false); }
     const ac = new AbortController(); recorders.set(ch.id, ac); let n = 0;
-    openLive(ch, on, ac.signal).then((u) => recordLive(u, { minutes: LIVE, signal: ac.signal, onPart: (file) => find("channels", ch.id) && processRecording(ch, { title: `${on.title}, часть ${++n}`, file }) })).catch((e) => { if (!ac.signal.aborted) ch.airError = msg(e); }).finally(() => { recorders.delete(ch.id); ch.onAir = false; save(); });
+    openLive(ch, on, ac.signal).then((u) => recordLive(u, { minutes: LIVE, signal: ac.signal, onPart: (file) => find("channels", ch.id) && processRecording(ch, { title: `${on.title}, часть ${++n}`, game: on.game, file }) })).catch((e) => { if (!ac.signal.aborted) ch.airError = msg(e); }).finally(() => { recorders.delete(ch.id); ch.onAir = false; save(); });
   }
   if (ch.mode === "vod" && ch.allVods && ch.live && !busyWith(ch.id)) { const seen = new Set(S.recordings.filter((r) => r.channelId === ch.id).map((r) => r.url)), v = [...(await vods(ch)), ...(relay.on && ch.platform === "twitch" ? [] : await viewerClips(ch))].find((x) => !seen.has(x.url)); if (v) processRecording(ch, { ...v, viewer: v.kind === VIEWER }); }
 }
-async function liveVod(ch, l, over) { const { duration } = await lengthOf(await openVod(l.vod)).catch((e) => { if (over) return { duration: l.at }; throw e; }), full = LIVE * 60; while (duration - l.at >= full || (over && duration - l.at > 60)) { const to = Math.min(duration, l.at + full); processRecording(ch, { url: `https://www.twitch.tv/videos/${l.vod}`, range: [l.at, to], title: `${l.title}, часть ${++l.n}` }); l.at = to; } save(); }
+async function liveVod(ch, l, over) { const { duration } = await lengthOf(await openVod(l.vod)).catch((e) => { if (over) return { duration: l.at }; throw e; }), full = LIVE * 60; while (duration - l.at >= full || (over && duration - l.at > 60)) { const to = Math.min(duration, l.at + full); processRecording(ch, { url: `https://www.twitch.tv/videos/${l.vod}`, range: [l.at, to], title: `${l.title}, часть ${++l.n}`, game: l.game }); l.at = to; } save(); }
 
 /* ---------- Публикации ---------- */
 const TZ = -new Date().getTimezoneOffset(), plan = (days = 30, at = Date.now()) => buildPlan({ accounts: S.accounts, clips: S.clips, posts: S.posts, now: at, days, tz: TZ });
@@ -213,6 +217,7 @@ export async function localApi(method, path, body) {
   if (c === "ais" && act === "test") return test(it, body.role);
   if (c === "clips") {
     if (act === "publish") { const a = need(find("accounts", body.accountId), "Аккаунт не найден"); if (it.status !== "ready") throw new Error("Клип ещё не готов"); const at = Date.now(), soon = !body.at || body.at <= at, post = { id: nid(), created: at, accountId: a.id, clipId: it.id, title: it.title, at: soon ? at : body.at, status: soon ? "sending" : "plan", pinned: true }; S.posts.push(post); if (soon) send(post); return done(post); }
+    if (act === "describe") { const n = (it.variant || 0) + 1; return done(merged(it, { variant: n, ...(await rewrite(facts({ ...it, title: String(body?.title ?? it.title ?? "").slice(0, 90) }), n, it.caption, { team, first, ask })) })); }
     if (act === "render") { if (["wait", "render"].includes(it.status)) throw new Error("Клип уже в работе"); it.status = "wait"; return enqueue("render", { channelId: it.channelId, clipId: it.id, reroll: !!body?.newHypno }, it.title || "Клип"); }
   }
   if (method === "DELETE") { if (c === "clips") { S.jobs.forEach((j) => j.clipId === it.id && stops.get(j.id)?.abort(new Error("Остановлено"))); await remove(it); } else { S[c] = S[c].filter((x) => x !== it); delete S.keys[it.id]; if (c === "files") await drop("file-" + it.id); } return done({}); }

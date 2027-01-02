@@ -10,6 +10,7 @@ import { frame, probe, task } from "./media.js";
 import { defaultSpeech, look, ready } from "./local.js";
 import { buildPlan } from "../shared/plan.js";
 import { publish, remind } from "./publish.js";
+import { describe, factsOf } from "../shared/post.js";
 import { DEFAULT_PRESET, merge, unique } from "../shared/preset.js";
 
 const rm = (...f) => f.forEach((x) => x && fs.rmSync(x, { force: true }));
@@ -39,11 +40,11 @@ const WORK = {
     const ch = Channels.get(j.channelId); let rec = Recordings.get(j.recordingId); if (!ch || !rec) return "Канал удалён";
     let file = rec.file && at("rec", rec.file);
     try {
-      const load = async (url) => { stage("Скачиваю видео", 0); file = await download(url, at("rec", `r${rec.id}`), (p) => stage("Скачиваю видео", p * 0.25)); rec = Recordings.set(rec.id, { file: file.split("/").pop() }); };
+      const load = async (url) => { stage("Скачиваю видео", 0); file = await download(url, at("rec", `r${rec.id}`), (p) => stage("Скачиваю видео", p * 0.25), (x) => { rec = Recordings.set(rec.id, { game: x.game || rec.game, by: x.by }); }); rec = Recordings.set(rec.id, { file: file.split("/").pop() }); };
       if (!rec.url && !file) {
         // Дали только ссылку на канал: берём самое свежее видео, которое ещё не резали. Не скачалось (например, только для подписчиков) — берём следующее
         stage("Ищу последнее видео канала", 0); const seen = new Set(Recordings.list((r) => r.channelId === ch.id).map((r) => r.url)), fresh = (l) => l.filter((x) => !seen.has(x.url)), main = fresh(await vods(ch)); let why;
-        for (const next of [() => main.slice(0, ch.platform === "twitch" ? 1 : 3), async () => { const l = fresh(await extras(ch, undefined, true)), v = l.filter((x) => x.kind === VIEWER); return [...l.filter((x) => x.kind !== VIEWER).slice(0, 1), ...v.slice(0, 2)]; }]) { if (file) break; for (const v of await next()) { if (file) break; signal.throwIfAborted(); rec = Recordings.set(rec.id, { url: v.url, title: v.title, viewer: v.kind === VIEWER }); Jobs.set(j.id, { title: `${ch.name}: ${v.title}` }); try { await load(v.url); } catch (e) { signal.throwIfAborted(); why = e; warn(`«${v.title}» не скачалось, беру следующее`); } } }
+        for (const next of [() => main.slice(0, ch.platform === "twitch" ? 1 : 3), async () => { const l = fresh(await extras(ch, undefined, true)), v = l.filter((x) => x.kind === VIEWER); return [...l.filter((x) => x.kind !== VIEWER).slice(0, 1), ...v.slice(0, 2)]; }]) { if (file) break; for (const v of await next()) { if (file) break; signal.throwIfAborted(); rec = Recordings.set(rec.id, { url: v.url, title: v.title, game: v.game, viewer: v.kind === VIEWER }); Jobs.set(j.id, { title: `${ch.name}: ${v.title}` }); try { await load(v.url); } catch (e) { signal.throwIfAborted(); why = e; warn(`«${v.title}» не скачалось, беру следующее`); } } }
         if (!file) throw why || new Error("На канале нет новых видео. Выбери «Эфир», и клипы пойдут, когда канал выйдет в эфир");
         // Клип зрителей короткий, поэтому берём сразу несколько лучших
         if (rec.viewer) { const more = fresh(await extras(ch, undefined, true)).filter((x) => x.kind === VIEWER && x.url !== rec.url); for (const v of more.slice(0, Math.min(4, (ch.limit || 5) - 1))) processRecording(ch, { ...v, viewer: true }); }
@@ -51,11 +52,11 @@ const WORK = {
       if (!file || !fs.existsSync(file)) await load(rec.url);
       const info = await probe(file); await frame(file, Math.min(info.duration / 2, 600), at("files", `frame-${ch.id}.jpg`), 1280).catch(() => {}); Channels.set(ch.id, { frameAt: Date.now() });
       // Клип зрителей уже отобран людьми: берём из него один лучший отрезок без порога
-      const cur = Channels.get(ch.id) || ch; // настройки могли поменять, пока видео качалось
+      const cur = { ...(Channels.get(ch.id) || ch), about: rec }; // настройки могли поменять, пока видео качалось
       const r = await analyze(file, rec.viewer ? { ...cur, strict: "custom", minScore: 0, limit: 1, title: /^[\w.-]+\.\w+\//.test(rec.title) ? "" : rec.title.slice(0, 90) } : cur, { stage: (s, p) => stage(s, 0.25 + p * 0.35), warn }); const made = [];
       for (const [i, m] of r.moments.entries()) {
         stage(`Монтирую клип ${i + 1} из ${r.moments.length}`, 0.6 + (0.4 * i) / r.moments.length); if (!Channels.get(ch.id)) break;
-        const clip = Clips.add({ channelId: ch.id, recordingId: rec.id, status: "render", score: m.score, reason: m.reason, votes: m.votes, judges: m.judges, title: m.title, caption: m.caption || "", tags: m.tags || [], text: m.text });
+        const clip = Clips.add({ channelId: ch.id, recordingId: rec.id, status: "render", score: m.score, reason: m.reason, votes: m.votes, judges: m.judges, title: m.title, caption: m.caption || "", tags: m.tags || [], variant: 0, game: rec.game, text: m.text });
         const from = await cutRaw(file, m, at("clips", `${clip.id}.raw.mp4`)); Clips.set(clip.id, { start: m.start - from, end: m.end - from, peak: m.peak - from, rawLen: m.end - from + PAD, words: m.words.map((w) => ({ t: w.t, s: +(w.s - from).toFixed(2), e: +(w.e - from).toFixed(2) })).filter((w) => w.s >= 0) });
         try { await renderClip(clip.id, (p) => stage(`Монтирую клип ${i + 1} из ${r.moments.length}`, 0.6 + (0.4 * (i + p)) / r.moments.length)); made.push(clip.id); } catch (e) { if (signal.aborted) { removeClip(clip.id); throw e; } warn(msg(e)); }
       }
@@ -91,7 +92,7 @@ export async function renderClip(id, onProgress) {
 export const removeClip = (id) => { rm(...["mp4", "raw.mp4", "jpg", "voice.mp3"].map((x) => at("clips", `${id}.${x}`))); Clips.del(id); };
 
 /* ---------- Записи и эфиры ---------- */
-export function processRecording(ch, { url, title, file, viewer = false, kind = "vod" }) { const rec = Recordings.add({ channelId: ch.id, kind: kind === "live" || kind === "file" ? kind : "vod", viewer, url, title: String(title || "Запись").slice(0, 200), file, status: "wait" }); enqueue("process", { channelId: ch.id, recordingId: rec.id }, `${ch.name}: ${rec.title}`); return rec; }
+export function processRecording(ch, { url, title, file, viewer = false, kind = "vod", game }) { const rec = Recordings.add({ channelId: ch.id, game, kind: kind === "live" || kind === "file" ? kind : "vod", viewer, url, title: String(title || "Запись").slice(0, 200), file, status: "wait" }); enqueue("process", { channelId: ch.id, recordingId: rec.id }, `${ch.name}: ${rec.title}`); return rec; }
 export const startLatest = (ch) => { Channels.set(ch.id, { mode: "vod" }); return processRecording(ch, { title: "последнее видео" }); };
 export const recorders = new Map();
 export const stopLive = (id) => recorders.get(id)?.abort();
@@ -99,7 +100,7 @@ async function watch(ch) {
   if (ch.mode === "live" && ch.live && !recorders.has(ch.id)) {
     const on = await isLive(ch); if (!!on !== !!ch.onAir) Channels.set(ch.id, { onAir: !!on, airTitle: on?.title || "" }); if (!on || Channels.get(ch.id)?.mode !== "live") return;
     const ac = new AbortController(); recorders.set(ch.id, ac); events.notify(`${ch.name} в эфире, начинаю запись`); let n = 0;
-    recordLive(ch, `live${ch.id}-${Date.now()}`, (f) => { const c = Channels.get(ch.id); if (c) processRecording(c, { title: `${on.title}, часть ${++n}`, file: f.split("/").pop(), kind: "live" }); }, ac.signal).catch((e) => { console.error("[эфир]", msg(e)); Channels.set(ch.id, { airError: msg(e) }); }).finally(() => { recorders.delete(ch.id); Channels.set(ch.id, { onAir: false }); });
+    recordLive(ch, `live${ch.id}-${Date.now()}`, (f) => { const c = Channels.get(ch.id); if (c) processRecording(c, { title: `${on.title}, часть ${++n}`, game: on.game, file: f.split("/").pop(), kind: "live" }); }, ac.signal).catch((e) => { console.error("[эфир]", msg(e)); Channels.set(ch.id, { airError: msg(e) }); }).finally(() => { recorders.delete(ch.id); Channels.set(ch.id, { onAir: false }); });
   }
   // «Все записи подряд»: берём следующую, когда предыдущая готова
   if (ch.mode === "vod" && ch.allVods && !Jobs.list((j) => j.channelId === ch.id && j.type === "process" && ["wait", "run"].includes(j.status)).length) { const seen = new Set(Recordings.list((r) => r.channelId === ch.id).map((r) => r.url)), next = (await vods(ch).catch(() => [])).find((v) => !seen.has(v.url)); if (next) processRecording(ch, next); }
@@ -124,7 +125,10 @@ function sweep() { const planned = new Set([...plan().map((p) => p.clipId), ...P
 // Первый запуск: слух уже в команде, субтитры работают без ключей
 async function hireLocal() { if (kv.get("local")) return; try { await ready(); } catch (e) { console.log(`Встроенный слух не подключён: ${msg(e)}`); return; } kv.set("local", true); if (!AIs.list((a) => a.roles?.includes("stt")).length) AIs.add({ name: "Ушастик", color: "#35a8ff", provider: "local", model: defaultSpeech(), roles: ["stt"], enabled: true }); }
 
+// Старым клипам без описания дописываем его один раз
+export const facts = (c) => factsOf(c, Channels.get(c.channelId), Recordings.get(c.recordingId));
 export function startBackground() {
+  for (const c of Clips.list((c) => c.variant == null)) Clips.set(c.id, { variant: 0, ...(c.caption || c.tags?.length ? {} : describe(facts(c))) });
   hireLocal();
   for (const j of Jobs.list((j) => j.status === "run")) Jobs.set(j.id, { status: "wait" }); for (const p of Posts.list((p) => p.status === "sending")) Posts.set(p.id, { status: "fail", error: "Сервер перезапустился во время отправки. Проверь, вышел ли ролик" }); for (const c of Clips.list((c) => c.status === "render" && !Jobs.list((j) => j.clipId === c.id && j.status === "wait").length)) Clips.set(c.id, { status: "fail", error: "Монтаж прервался, запусти его ещё раз" }); for (const c of Channels.list((c) => c.onAir)) Channels.set(c.id, { onAir: false });
   pump(); const loop = (fn, ms) => { let on = false; return setInterval(async () => { if (on) return; on = true; try { await fn(); } catch (e) { console.error("[фон]", msg(e)); } on = false; }, ms); };

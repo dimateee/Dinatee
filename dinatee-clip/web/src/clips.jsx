@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Download, RefreshCw, Send, Shuffle, SquareCheckBig, Trash2, X } from "lucide-react";
+import { Check, Download, RefreshCw, Send, Shuffle, SquareCheckBig, Trash2, WandSparkles, X } from "lucide-react";
 import { DEMO, LOCAL, api, media } from "./api.js";
 import { ClipPic } from "./canvas.jsx";
 import { fileName } from "./hand.jsx";
@@ -25,6 +25,7 @@ export function ClipModal({ clip: c, close }) {
   useEffect(() => { setStart(c.start); setEnd(c.end); }, [c.start, c.end]);
   const text = { caption: cap, tags: tags.split(/[\s,#]+/).filter(Boolean) }, video = { title, start: a, end: b }, moved = title !== c.title || a !== c.start || b !== c.end, save = (x, ok) => act("PATCH", "/clips/" + c.id, x, ok);
   const self = S.accounts.find((x) => x.id === +acc)?.hand;
+  const [think, setThink] = useState(false), fresh = async () => { setThink(true); const r = await act("POST", `/clips/${c.id}/describe`, { title }); if (r) { setC(r.caption); setG(r.tags.join(" ")); } setThink(false); };
   const redo = async (newHypno) => { if (await save({ ...video, ...text })) act("POST", `/clips/${c.id}/render`, { newHypno }, "Монтирую заново"); };
   const post = async () => { if (!(await save(text))) return; const r = await act("POST", `/clips/${c.id}/publish`, { accountId: +acc, at: when ? new Date(when).getTime() : null }, when ? "Поставлено в план" : self ? "" : "Отправляю"); if (r && self && !when) { close(); openHand(r.id); } };
   return <Modal big close={close} label={c.title}><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(280px,100%),1fr))", gap: 22 }}>
@@ -34,7 +35,8 @@ export function ClipModal({ clip: c, close }) {
       <Field label="Надпись на клипе"><input id="clip-title" className="in" value={title} maxLength={90} onChange={(e) => setT(e.target.value)} /></Field>
       {c.rawLen > 0 && <div className="row"><Field label="Начало, с"><input id="clip-start" className="in" type="number" step="0.1" min="0" max={c.rawLen} value={+(+a).toFixed(2)} onChange={(e) => setStart(+e.target.value)} /></Field><Field label={`Конец, с (до ${Math.floor(c.rawLen)})`}><input id="clip-end" className="in" type="number" step="0.1" min="0" max={c.rawLen} value={+(+b).toFixed(2)} onChange={(e) => setEnd(+e.target.value)} /></Field></div>}
       <div className="row wrap"><button className={"btn " + (moved ? "pri" : "")} disabled={busy} onClick={() => redo(false)}><RefreshCw />Перемонтировать</button><button className="btn" disabled={busy} onClick={() => redo(true)}><Shuffle />Другая залипалка</button></div>
-      <Field label="Текст поста"><textarea id="clip-caption" className="in" value={cap} onChange={(e) => setC(e.target.value)} onBlur={() => save(text)} /></Field><Field label="Хэштеги через пробел"><input id="clip-tags" className="in" value={tags} onChange={(e) => setG(e.target.value)} onBlur={() => save(text)} /></Field>
+      <Field label="Текст поста"><textarea id="clip-caption" className="in" value={cap} onChange={(e) => setC(e.target.value)} onBlur={() => save(text)} /></Field><Field label="Хэштеги через пробел (TikTok берёт до 5)"><input id="clip-tags" className="in" value={tags} onChange={(e) => setG(e.target.value)} onBlur={() => save(text)} /></Field>
+      <button className="btn mini" style={{ justifySelf: "start" }} disabled={think} onClick={fresh}><WandSparkles />{think ? "Придумываю" : "Другой вариант"}</button>
       {S.accounts.length ? <div className="card col"><h3>Опубликовать</h3><select id="clip-account" className="in" aria-label="Аккаунт" value={acc} onChange={(e) => setA(e.target.value)}>{S.accounts.map((x) => <option key={x.id} value={x.id}>{platformName(x.platform)} {x.handle}</option>)}</select><Field label="Когда (пусто — прямо сейчас, время твоего устройства)"><input id="clip-when" className="in" type="datetime-local" value={when} onChange={(e) => setW(e.target.value)} /></Field><button className="btn hot" disabled={busy || c.status !== "ready"} onClick={post}><Send />{when ? "Поставить в план" : self ? "Выложить сейчас" : "Опубликовать сейчас"}</button></div> : !LOCAL && <a className="btn" href="#accounts" onClick={close}>Подключить аккаунт для публикации</a>}
       <div className="row wrap">{!DEMO && c.status === "ready" && <a className={"btn" + (LOCAL ? " hot" : "")} {...(LOCAL ? { href: media.clip(c), download: fileName(c) } : { href: media.clip(c) + "&dl=1" })}><Download />Скачать</a>}<Confirm go={async () => { close(); await act("DELETE", "/clips/" + c.id, null, "Клип удалён"); }}><Trash2 />Удалить</Confirm></div></div></div></Modal>;
 }

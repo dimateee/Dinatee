@@ -64,3 +64,22 @@ test("надпись без ИИ: хвост чужой фразы не берё
   assert.equal(phrase({ start: 0, end: 20, peak: 4, words: say("Я хочу коротко сказать о том, что я пропагандирую каждый день.", 1) }), "Я хочу коротко сказать о том");
   assert.deepEqual(toWords({ words: [{ word: "что", start: 1, end: 1.2 }, { word: "-то", start: 1.2, end: 1.3 }, { word: "вот", start: 1.4, end: 1.5 }, { word: "-", start: 1.5, end: 1.6 }] }).map((w) => [w.t, w.e]), [["что-то", 1.3], ["вот", 1.5], ["-", 1.6]]);
 });
+
+test("описание и хэштеги собираются сами, без ИИ", async () => {
+  const { MAX_TAGS, accept, describe, factsOf, headline, rewrite } = await import("../shared/post.js");
+  const f = { title: "Один против пяти", text: "Сейчас зайду один против пяти. Открываю дверь, а там вся команда ест пиццу! Ну смешно же.", author: "kasha_live", platform: "twitch", game: "Counter-Strike" }, a = describe(f), b = describe(f, 1);
+  assert.equal(a.caption, "Один против пяти. Смешно или нет?"); assert.deepEqual(a.tags, ["kasha_live", "cs2", "юмор", "стрим", "стример"]); assert.notEqual(a.caption, b.caption); assert.deepEqual(describe(f), a);
+  // Похожие слова не сбивают: «который» — не кот, «ржавый» — не смех, «шутер» — не шутка, одно упоминание мамы — не тема
+  assert.deepEqual(describe({ title: "Тот самый звук", text: "Ржавый шутер, который мама купила", platform: "link" }).tags, ["клип", "моменты", "видео", "рекомендации"]);
+  // Вопрос в заголовке уже есть, раздел «Общение» — не игра, мусорное имя файла в текст не попадает
+  assert.equal(describe({ title: "Кто украл мой алмаз?" }).caption, "Кто украл мой алмаз?"); assert.ok(describe({ title: "Тихий вечер", platform: "kick", game: "Just Chatting" }).tags.includes("общение"));
+  for (const bad of ["VID_20260102_123344", "IMG_2231.mov", "twitch.tv/videos/12", "Запись экрана 2026-01-02", "последнее видео"]) assert.equal(headline(bad), "", bad); assert.equal(headline("kasha_live: башня без урона, часть 2", "kasha_live"), "башня без урона");
+  // Совсем пустой клип тоже получает текст, чужой язык остаётся без русского вопроса
+  assert.match(describe({ author: "my nick", platform: "twitch", lang: "ru" }).caption, /^Момент с канала my nick\. \p{Lu}/u); assert.ok(describe({ lang: "ru" }).caption); assert.equal(describe({ title: "No me lo esperaba", lang: "es" }).caption, "No me lo esperaba."); assert.match(describe({ title: "I did not expect it", lang: "ru" }).caption, /^I did not expect it\. [A-Z]/); assert.ok(new Set(["Дверь", "Окно", "Стол", "Лампа", "Ковёр", "Шкаф"].map((t) => describe({ title: t + " на месте" }).caption.split(". ")[1])).size > 2);
+  for (let n = 0; n < 12; n++) { const x = describe(f, n); assert.ok(x.caption && x.tags.length === MAX_TAGS && x.tags.every((t) => /^[\p{L}\p{N}_]+$/u.test(t)) && new Set(x.tags).size === MAX_TAGS); }
+  // Ответ ИИ: решётки из текста уходят к хэштегам, лишние отрезаются, пустое место заполняется
+  assert.deepEqual(accept({ text: "Вот это дверь. #стрим #юмор", tags: ["#кс 2", "стрим", "a", "b", "c", "d"] }, f), { caption: "Вот это дверь.", tags: ["кс2", "стрим", "a", "b", "c"] }); assert.deepEqual(accept({ text: "", tags: [] }, f), a);
+  const ai = { team: () => [1], first: async (_, go) => ({ value: await go({}) }), ask: async (_, role, x) => ({ captions: [{ id: 1, text: `${role} ${x.channel} ${x.game} ${x.not_like}`, tags: [] }] }) };
+  assert.equal((await rewrite(f, 1, "старое", ai)).caption, "caption kasha_live Counter-Strike старое"); assert.deepEqual(await rewrite(f, 1, "", { ...ai, first: async () => ({ value: null, errors: ["нет связи"] }) }), b);
+  assert.equal(factsOf({ title: "x" }, { platform: "link", name: "Мои видео" }, { title: "y" }).author, ""); assert.equal(factsOf({}, { platform: "link", name: "Мои видео" }, { by: "bob" }).author, "bob");
+});
