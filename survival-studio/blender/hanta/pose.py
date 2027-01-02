@@ -2,6 +2,7 @@
 Всё считается покадрово в мировых координатах и пишется одним действием: без констрейнтов, без рывков."""
 from lib import *
 from lib import _cache, _rel
+LOOK_HEAD = False   # «Хантавирус» снят с поворотом только шеи (40 % угла); новые ролики включают полный поворот
 def quat_between(a, b): return a.normalized().rotation_difference(b.normalized())
 class Pose:
     def __init__(s, av):
@@ -76,7 +77,7 @@ class Pose:
         """Корпус подаётся к цели, если рука не достаёт (когда ног в кадре нет)."""
         d = Vector(wrist)-s.pos(f'{sd} UpperArm'); k = d.length-maxlen
         if k > 0: s.shift(d.normalized()*k, feet=False)
-    def pinch(s, sd, P, fd, ac, elbow=None, index=14, others=48, thumb=22, maxlen=None):
+    def pinch(s, sd, P, fd, ac, elbow=None, index=14, others=48, thumb=22, maxlen=None, adduct=0):
         """Щипок: кончики указательного и большого сходятся точно в точке P (второй проход убирает промах)."""
         P = Vector(P); fd = Vector(fd).normalized(); W0 = {k: v.copy() for k, v in s.W.items()}; w = P-fd*.15
         for it in range(4):
@@ -86,6 +87,7 @@ class Pose:
             for fi in '1234':
                 for j, k in (('', .8), ('1', 1.2), ('2', .9)):
                     _, f, a_, pn = s.palm(sd); s.rot(f'{sd} Finger{fi}{j}', Quaternion(f.cross(pn).normalized(), math.radians((index if fi == '1' else others)*k)))
+            if adduct: _, f, a_, pn = s.palm(sd); s.rot(f'{sd} Finger0', Quaternion(f.cross(a_).normalized(), math.radians(adduct)))   # большой палец к указательному
             for j in ('1','2'): _, f, a_, pn = s.palm(sd); s.rot(f'{sd} Finger0{j}', Quaternion(f.cross(pn).normalized(), math.radians(thumb)))
             def tip(b, c): a, d = s.pos(b), s.pos(c); return d+(d-a)*.8
             t1, t0 = tip(f'{sd} Finger11', f'{sd} Finger12'), tip(f'{sd} Finger01', f'{sd} Finger02'); s.gap = (t1-t0).length; w = w+(P-(t1+t0)/2)
@@ -116,7 +118,8 @@ class Pose:
         le = s.pos('LEye')-s.pos('REye'); up = (eye-s.pos('Head')); fw = up.cross(le).normalized()
         if fw.dot(eye-s.pos('Head')) < -.5: fw = -fw
         fw = s.facing(); q = quat_between(fw, Vector(target)-eye); ang = min(q.angle, math.radians(maxdeg))*w; ax = q.axis
-        s.rot('Neck', Quaternion(ax, ang*neck), skip=set(s.sub['Bip01 L Clavicle'])|set(s.sub['Bip01 R Clavicle']));  # руки в Biped висят на шее s.rot('Head', Quaternion(ax, ang*(1-neck)))
+        s.rot('Neck', Quaternion(ax, ang*neck), skip=set(s.sub['Bip01 L Clavicle'])|set(s.sub['Bip01 R Clavicle']));   # руки в Biped висят на шее
+        if LOOK_HEAD: s.rot('Head', Quaternion(ax, ang*(1-neck)))
     def facing(s):
         le = (s.pos('LEye')-s.pos('REye')).normalized(); nose = s.pos('MNose')-(s.pos('LEye')+s.pos('REye'))/2 if 'Bip01 MNose' in s.W else None
         hq = s.W['Bip01 Head'].to_quaternion(); r = s.rest['Bip01 Head'].to_quaternion().inverted()

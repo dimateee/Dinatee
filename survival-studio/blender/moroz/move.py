@@ -70,6 +70,7 @@ def commit(av, p, seq, root, rz, fn=None, f0=1):
     p.rootq = T.to_quaternion(); lids = {}
     for b in (x for x in seq[0] if 'EyeBlink' in x):   # в захвате есть своё моргание костями век — держим веки открытыми, моргает только форма лица
         R = [W['Bip01 Head'].inverted()@W[b] for W in seq]; q = np.array([r.to_quaternion()[:] for r in R]); lids[b] = R[int(np.abs(q-np.median(q, 0)).sum(1).argmin())]
+    for b in ('Bip01 LEye', 'Bip01 REye'): lids[b] = p.rest['Bip01 Head'].inverted()@p.rest[b]   # взгляд клипа убираем, глазами управляет act.gaze
     for i, W in enumerate([seq[0]]+seq+[seq[-1]]):
         f = f0-1+i; p.f = f; p.mw = T@mw0; p.W = {k: T@v for k, v in {**W, **{b: W['Bip01 Head']@r for b, r in lids.items()}}.items()}
         if fn: fn(p, f)
