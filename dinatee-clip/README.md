@@ -108,7 +108,7 @@ npm ci && npm run build && npm start
 Для TikTok, YouTube и Instagram нужно своё приложение на стороне площадки. На сервере ключи идут в `.env`, адрес возврата: `PUBLIC_URL/api/oauth/<площадка>/callback`. На Netlify всё это вводится на сайте.
 
 - **YouTube.** Google Cloud, включить YouTube Data API v3, создать OAuth-клиент типа Web. Пока Google не проверил проект, ролики остаются закрытыми.
-- **TikTok.** developers.tiktok.com, продукт Content Posting API с Direct Post. Пока приложение не проверено, ролики видишь только ты.
+- **TikTok.** developers.tiktok.com, продукты Login Kit и Content Posting API с Direct Post. Пока приложение не проверено, аккаунт TikTok должен быть закрытым, а ролики видишь только ты. Приложения для своих же аккаунтов TikTok по своим правилам не одобряет.
 - **Instagram.** Приложение Meta с Instagram API, аккаунт автора или бизнеса. Instagram сам скачивает видео, поэтому нужен `PUBLIC_URL` с https.
 - **Telegram.** Бот из @BotFather, которого добавили администратором канала. Ролик до 50 МБ.
 - **Вебхук.** JSON со ссылкой на видео для n8n, Make и своих сервисов. Тоже нужен `PUBLIC_URL`.

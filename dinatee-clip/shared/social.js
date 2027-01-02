@@ -7,7 +7,7 @@ export function social(env) {
   async function call(url, init = {}, name = "Площадка") {
     let r; try { r = await env.fetch(url, { signal: AbortSignal.timeout(600000), ...init }); } catch { throw new Error(`${name}: нет связи${env.hint || ""}`); }
     const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch {}
-    const e = j.error, bad = !r.ok || (e && typeof e === "object" && e.code && e.code !== "ok"); if (bad) throw new Error(`${name}: ${(e?.message || j.error_description || j.error_message || j.description || (typeof e === "string" ? e : "") || t || r.status).toString().slice(0, 250)}`);
+    const e = j.error, bad = !r.ok || (e && typeof e === "object" && e.code && e.code !== "ok"); if (bad) throw Object.assign(new Error(`${name}: ${(e?.message || j.error_description || j.error_message || j.description || (typeof e === "string" ? e : "") || t || r.status).toString().slice(0, 250)}`), { code: e?.code });
     return { j, r };
   }
   const form = (o) => ({ method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(o) });
@@ -46,9 +46,11 @@ export function social(env) {
       const { j } = await call(r.headers.get("location"), { method: "PUT", headers: { "content-type": "video/mp4" }, body: file }, "YouTube"); return { ext: j.id, url: `https://youtube.com/shorts/${j.id}` };
     },
     async tiktok(acc, clip) {
-      const t = await token(acc), file = await env.file(clip), size = file.size, { j: info } = await call("https://open.tiktokapis.com/v2/post/publish/creator_info/query/", body({}, t), "TikTok"), opts = info.data?.privacy_level_options || [], privacy = opts.includes(acc.privacy) ? acc.privacy : opts.includes("PUBLIC_TO_EVERYONE") ? "PUBLIC_TO_EVERYONE" : opts[0] || "SELF_ONLY";
+      const t = await token(acc), file = await env.file(clip), size = file.size, { j: info } = await call("https://open.tiktokapis.com/v2/post/publish/creator_info/query/", body({}, t), "TikTok"), opts = info.data?.privacy_level_options || []; let privacy = opts.includes(acc.privacy) ? acc.privacy : opts.includes("PUBLIC_TO_EVERYONE") ? "PUBLIC_TO_EVERYONE" : opts[0] || "SELF_ONLY";
       const [whole, part] = env.chunks || [64e6, 32e6], chunk = size <= whole ? size : part, total = size <= whole ? 1 : Math.floor(size / chunk), start = (p) => call("https://open.tiktokapis.com/v2/post/publish/video/init/", body({ post_info: { title: text(clip).slice(0, 2200), privacy_level: p, disable_duet: !!info.data?.duet_disabled, disable_stitch: !!info.data?.stitch_disabled, disable_comment: !!info.data?.comment_disabled }, source_info: { source: "FILE_UPLOAD", video_size: size, chunk_size: chunk, total_chunk_count: total } }, t), "TikTok");
-      const { j } = await start(privacy); for (let i = 0; i < total; i++) { const a = i * chunk, b = i === total - 1 ? size : a + chunk; await call(j.data.upload_url, { method: "PUT", headers: { "content-type": "video/mp4", "content-range": `bytes ${a}-${b - 1}/${size}` }, body: file.slice(a, b) }, "TikTok"); }
+      // Непроверенному приложению TikTok разрешает только ролики «вижу только я» и только в закрытом аккаунте
+      const closed = (e) => ["unaudited_client_can_only_post_to_private_accounts", "privacy_level_option_mismatch"].includes(e.code), { j } = await start(privacy).catch((e) => { if (!closed(e) || privacy === "SELF_ONLY") throw e; return start((privacy = "SELF_ONLY")); }).catch((e) => { throw closed(e) ? new Error("TikTok ещё не проверил твоё приложение и принимает ролики только в закрытый аккаунт. Включи в TikTok «Закрытый аккаунт» и нажми «Повторить»") : e; });
+      for (let i = 0; i < total; i++) { const a = i * chunk, b = i === total - 1 ? size : a + chunk; await call(j.data.upload_url, { method: "PUT", headers: { "content-type": "video/mp4", "content-range": `bytes ${a}-${b - 1}/${size}` }, body: file.slice(a, b) }, "TikTok"); }
       for (let i = 0; i < 60; i++) { await wait(env.pause?.() ?? 5000); const { j: s } = await call("https://open.tiktokapis.com/v2/post/publish/status/fetch/", body({ publish_id: j.data.publish_id }, t), "TikTok"), st = s.data?.status; if (st === "PUBLISH_COMPLETE") return { ext: j.data.publish_id, note: privacy === "SELF_ONLY" ? "Видно только тебе: приложение TikTok ещё не прошло проверку" : "" }; if (st === "FAILED") throw new Error("TikTok: " + (s.data.fail_reason || "отказ")); } return { ext: j.data.publish_id, note: "TikTok ещё обрабатывает ролик" };
     },
     async instagram(acc, clip) {
