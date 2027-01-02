@@ -44,3 +44,4 @@ video/public/hanta/
 episodes/hanta-1/whisper_raw.json
 episodes/moroz-1/voice/*.wav
 blender/**/__pycache__/
+video/public/moroz/

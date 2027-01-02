@@ -30,6 +30,7 @@ import { Db1, DB1_FRAMES } from "./episodes/db/Db1";
 import { Db2, DB2_FRAMES } from "./episodes/db/Db2";
 import { HantaCover } from "./episodes/hanta/HantaCover";
 import { Hanta1, HANTA1_FRAMES } from "./episodes/hanta/Hanta1";
+import { Moroz1, MOROZ1_FRAMES } from "./episodes/moroz/Moroz1";
 import { Db3, DB3_FRAMES } from "./episodes/db/Db3";
 import { Podval3b, PODVAL3B_FRAMES } from "./episodes/podval/Podval3b";
 import { Db4, DB4_FRAMES } from "./episodes/db/Db4";
@@ -108,6 +109,7 @@ export const RemotionRoot: React.FC = () => {
       <Composition id="Db2Cover" component={Db2Cover} durationInFrames={1} fps={30} width={1080} height={1920} />
       <Composition id="HantaCover" component={HantaCover} defaultProps={{ wide: false }} durationInFrames={1} fps={24} width={1080} height={1920} />
       <Composition id="HantaThumb" component={HantaCover} defaultProps={{ wide: true }} durationInFrames={1} fps={24} width={1280} height={720} />
+      <Composition id="Moroz1" component={Moroz1} defaultProps={{ withAudio: false }} durationInFrames={MOROZ1_FRAMES} fps={30} width={1080} height={1920} />
       <Composition id="Hanta1" component={Hanta1} defaultProps={{ withAudio: false, stills: false }} durationInFrames={HANTA1_FRAMES} fps={24} width={1080} height={1920} />
       <Composition id="Db2CoverTT" component={Db2Cover} defaultProps={{ tiktok: true }} durationInFrames={1} fps={30} width={1080} height={1920} />
       <Composition id="Db2Thumb" component={Db2Cover} defaultProps={{ wide: true }} durationInFrames={1} fps={30} width={1280} height={720} />

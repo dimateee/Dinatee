@@ -51,6 +51,12 @@ def lag(av, o, bone, pivot, k=.34, gain=.6, lim=7):
         R = Quaternion(D.axis, min(D.angle, math.radians(lim))*gain) if D.angle > 1e-5 else Quaternion(); m = Matrix.Translation(pv)@R.to_matrix().to_4x4()@Matrix.Translation(-pv)@base; l, q, s_ = m.decompose()
         if pq and pq.dot(q) < 0: q.negate()
         pq = q; o.location, o.rotation_quaternion, o.scale = l, q, s_; o.keyframe_insert('location', frame=f); o.keyframe_insert('rotation_quaternion', frame=f)
+def stache(av, sh, keys, up=.009, wide=.10):
+    """Усы едут вверх вместе с верхней губой: улыбка формами лица кость не двигает."""
+    o = bpy.data.objects['mustache']; B = av['arm'].data.bones['Bip01 MUpperLip']; rest = av['arm'].matrix_world@B.matrix_local; tail = Matrix.Translation((0, B.length, 0)); P = (rest@tail).inverted(); base = o.matrix_basis.copy(); w0 = P.inverted()@base; o.rotation_mode = 'QUATERNION'; c = Vector((0, 0, 0)); c = sum((w0@Vector(b) for b in o.bound_box), c)/8
+    for t, w in keys:
+        w = min(w, 1.3); m = P@Matrix.Translation((0, -.002*w, up*w))@Matrix.Translation(c)@Matrix.Diagonal((1+wide*w, 1, 1, 1))@Matrix.Translation(-c)@w0; l, q, s_ = m.decompose(); o.location, o.rotation_quaternion, o.scale = l, q, s_
+        for n in ('location', 'rotation_quaternion', 'scale'): o.keyframe_insert(n, frame=sh.f(t))
 def hairlag(av):
     if av['name'] == 'Костя': lag(av, av['hair'], 'Head', (0, .01, 1.72), gain=.42, lim=6)
     else: lag(av, av['beard'], 'MJaw', (0, -.085, 1.60), gain=.75, lim=9)

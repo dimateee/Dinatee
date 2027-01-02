@@ -17,7 +17,7 @@ def guest(sh, y, fn, clip_='m_idle_breathe_01', ct=.6, x=0):
 def s01(sh):
     le = K((0, 13), (.5, 13), (1.15, 18.5), (1.6, 19.5)); G = K((0, (.25, -.2, 1.34)), (.10, (.25, -.2, 1.34)), (.24, LENS)); H = K((0, (.10, -.15, 1.44)), (.16, (.10, -.15, 1.44)), (.48, LENS)); tl = K((0, 0), (.45, 0), (1.05, 11), (1.6, 12.5)); hd = K((.42, 1), (.92, 0))
     def fn(p, t): p.lean(le(t)); ring_hand(p, hd(t), K((0, 1), (.3, 1), (.42, 0))(t)); gaze(p, t, G, H, hw=.95); p.rot('Head', Quaternion(V(0, 1, 0), math.radians(-tl(t)))); eyes(p, G(t))
-    m = guest(sh, -.66, fn); mimic(m, sh, **grin(sh, [(0, .35), (.55, .40), (1.25, 1.05), (1.6, 1.1)])); sack((-.52, -1.35, 0), .78, .4); peepcam(sh, [(0, 9.5, 0), (1.6, 10.7, 1.2)]); return COLD
+    m = guest(sh, -.66, fn); q_ = [(0, .35), (.55, .40), (1.25, 1.25), (1.6, 1.35)]; mimic(m, sh, **grin(sh, q_)); stache(m, sh, q_); sack((-.52, -1.35, 0), .78, .4); peepcam(sh, [(0, 9.5, 0), (1.6, 10.7, 1.2)]); return COLD
 def s02(sh):
     hall(front=False); k = kostya(); b = 2.06; G = K((1.6, (.55, 1.75, 1.05)), (b+.20, (.55, 1.75, 1.05)), (b+.30, DOOR)); H = K((1.6, (.45, 1.6, 1.25)), (b+.28, (.45, 1.6, 1.25)), (b+.62, DOOR)); st_ = K((b+.16, 0), (b+.32, 1), (2.95, .45))
     def fn(p, t): p.lean(-3.4*st_(t)); gaze(p, t, G, H, hw=.9)
@@ -31,14 +31,14 @@ def s03(sh):
     light('AREA', (-.80, .05, 1.75), 1.6, (1, .80, .58), .25, target=(0, .25, 1.55)); cam(sh, [(2.95, (-.80, .20, 1.50), (.02, .36, 1.53)), (4.15, (-.72, .15, 1.51), (.03, .20, 1.535))], lens=30, fstop=4, shake=.004, focus=(0, .22, 1.55)); world((.05, .07, .12), .35); return WARM
 def s04(sh):
     sk = None; L = K((4.15, (.15, -.5, 1.3)), (4.35, LENS)); up = K((5.30, 0), (5.52, 1), (5.72, 0)); nod = K((4.5, 0), (4.72, 1), (4.98, 0))
-    def fn(p, t): u = up(t); p.lean(9+2.5*math.sin(t*1.9)+3*(1-u)+3.5*nod(t)); p.hand('R', V(.075, -1.06, .955+.07*u), V(-.25, .62, -.75), V(-.9, -.1, .2), None, 1); fing(p, 'R', {1: 42, 2: 48, 3: 52, 4: 55}, 30); p.hand('L', V(-.115, -1.05, .935+.07*u), V(.35, .62, -.75), V(.9, -.1, .2), None, 1); fing(p, 'L', {1: 42, 2: 48, 3: 52, 4: 55}, 30); gaze(p, t, L, hw=.95)
+    def fn(p, t): u = up(t); p.lean(9+2.5*math.sin(t*1.9)+3*(1-u)+3.5*nod(t)); p.hand('R', V(.075, -1.06, .955+.12*u), V(-.25, .62, -.75), V(-.9, -.1, .2), None, 1); fing(p, 'R', {1: 42, 2: 48, 3: 52, 4: 55}, 30); p.hand('L', V(-.115, -1.05, .935+.12*u), V(.35, .62, -.75), V(.9, -.1, .2), None, 1); fing(p, 'L', {1: 42, 2: 48, 3: 52, 4: 55}, 30); gaze(p, t, L, hw=.95)
     m = guest(sh, -1.28, fn, ct=1.4); sk = sack((-.02, -.99, 0), 1.06, .4, tint=(.46, .50, .60)); light('AREA', (.25, -.25, .95), 1.5, (.80, .92, 1), .35, target=(0, -1.0, .55))
-    for f in range(1, sh.N+1): t = sh.t(f); sk.location.z = .07*up(t); sk.rotation_euler[1] = .05*math.sin((t-5.3)*16)*K((5.3, 0), (5.5, 1), (6.2, 0))(t); sk.keyframe_insert('location', frame=f); sk.keyframe_insert('rotation_euler', frame=f)
-    mimic(m, sh, **grin(sh, [(4.15, .45), (6.35, .5)])); winks(m, sh, [5.0]); peepcam(sh, [(4.15, 15.6, -10), (6.35, 17.2, -12.5)]); return COLD
+    for f in range(1, sh.N+1): t = sh.t(f); sk.location.z = .12*up(t); sk.rotation_euler[1] = .05*math.sin((t-5.3)*16)*K((5.3, 0), (5.5, 1), (6.2, 0))(t); sk.keyframe_insert('location', frame=f); sk.keyframe_insert('rotation_euler', frame=f)
+    mimic(m, sh, **grin(sh, [(4.15, .45), (6.35, .5)])); winks(m, sh, [5.0]); peepcam(sh, [(4.15, 15.2, -9.5), (6.35, 18.4, -12)]); return COLD
 def s05(sh):
-    W_ = words(6.4, 8.0); G = K((6.35, LENS), (7.05, LENS), (7.18, (.28, -.4, 1.30)), (7.62, (.28, -.4, 1.30)), (7.74, LENS)); nd = K((6.5, 0), (6.8, 1), (7.1, 0), (7.25, .9), (7.6, .2))
-    def fn(p, t): p.lean(15+2.5*nd(t)); gaze(p, t, G, lag_=.16, hw=.85); p.rot('Head', Quaternion(V(0, 1, 0), math.radians(5*math.sin((t-6.35)*2.2)))); eyes(p, G(t))
-    m = guest(sh, -.70, fn, ct=2.2); lips(m, sh, words(6.4, 9.5)); mimic(m, sh, AK_03_BrowInnerUp=[(6.35, .3), (6.8, 1), (8.05, .7)], **{k_: v for k_, v in grin(sh, [(6.35, .3), (7.6, .25), (8.05, .6)]).items() if 'Jaw' not in k_ and 'Lower' not in k_ and 'Upper' not in k_}); winks(m, sh, [7.16]); sack((-.52, -1.35, 0), .78, .4); peepcam(sh, [(6.35, 10.6, .5), (8.05, 11.4, 1)]); return COLD
+    W_ = words(6.4, 8.0); SD = (.42, -.12, 1.50); G = K((6.35, LENS), (7.00, LENS), (7.12, SD), (7.50, SD), (7.62, LENS)); HD = K((6.35, LENS), (7.05, LENS), (7.35, (.10, -.14, 1.49)), (7.55, (.10, -.14, 1.49)), (7.95, LENS)); nd = K((6.5, 0), (6.8, 1), (7.1, 0), (7.25, .9), (7.6, .2))
+    def fn(p, t): p.lean(15+2.5*nd(t)); gaze(p, t, G, HD, hw=.85); p.rot('Head', Quaternion(V(0, 1, 0), math.radians(5*math.sin((t-6.35)*2.2)))); eyes(p, G(t))
+    m = guest(sh, -.70, fn, ct=2.2); lips(m, sh, words(6.4, 8.1), gain=.85); mimic(m, sh, AK_03_BrowInnerUp=[(6.35, .3), (6.8, 1), (8.05, .7)], **{k_: v for k_, v in grin(sh, [(6.35, .3), (7.6, .25), (8.05, .6)]).items() if 'Jaw' not in k_ and 'Lower' not in k_ and 'Upper' not in k_}); winks(m, sh, [7.16]); sack((-.52, -1.35, 0), .78, .4); peepcam(sh, [(6.35, 10.6, .5), (8.05, 11.4, 1)]); return COLD
 def s06(sh):
     D_ = hall(); up = K((8.05, 1), (8.75, 1), (9.55, .25)); G = K((8.05, (0, -.6, EYE)), (9.1, (0, -.6, EYE)), (9.3, (.02, -.3, 1.66)))
     def fn(p, t): w = up(t); p.lean(5*w); gaze(p, t, G, hw=.9); eye_at(p, (0, .088, EYE+.008), w); eyes(p, G(t))
@@ -89,7 +89,11 @@ def lamps(D_): return [D_[k] for k in ('lamp', 'lamp2', 'sconce', 'sconce2')]+[b
 def s13(sh):
     D_ = hall(front=False); o = 20.90; N_ = night(D_); dim(lamps(D_), sh, off_keys(o)); dim(N_+[D_['moon']], sh, [(20.25, .35), (o, .35), (o+.6, 1.35)]); fl = light('AREA', (-.5, -.6, 1.9), 38, (.42, .58, 1), .8, target=(.1, 1.9, 1.3)); dim(fl, sh, [(20.25, 0), (o, 0), (o+.5, 1)]); twinkle(D_, sh); LP = V(-.05, 1.35, 2.45)
     G = K((20.25, DOOR), (20.72, DOOR), (20.84, LP), (21.35, LP), (21.48, (-.3, -.4, 1.45))); H = K((20.25, DOOR), (20.78, DOOR), (21.10, LP), (21.42, LP), (21.80, (-.3, -.4, 1.5))); st_ = K((20.64, 0), (20.80, .5), (o+.10, .5), (o+.26, 1), (21.85, .4))
-    def fn(p, t): p.lean(-4.5*st_(t)); p.bend('L Clavicle', (0, 1, 0), 5*st_(t)); p.bend('R Clavicle', (0, 1, 0), -5*st_(t)); gaze(p, t, G, H, hw=.62)
+    HU = K((o+.06, 0), (o+.32, .92), (21.4, .88), (21.85, .70))   # руки сами поднимаются
+    def fn(p, t):
+        p.lean(-4.5*st_(t)); p.bend('L Clavicle', (0, 1, 0), 5*st_(t)); p.bend('R Clavicle', (0, 1, 0), -5*st_(t)); hu = HU(t)
+        if hu > 0: p.hand('L', V(.29, 1.63, 1.27), V(-.10, -.35, 1), V(.9, -.45, .1), V(.45, .35, -1), hu); p.hand('R', V(-.10, 1.66, 1.21), V(.10, -.35, 1), V(-.9, -.45, .1), V(-.45, .35, -1), hu)
+        gaze(p, t, G, H, hw=.62)
     k = kostya(); perform(k, sh, 'm_idle_breathe_01', 1.0, (.10, 2.05, 0), 0, fn); hairlag(k); winks(k, sh, [o+.10]); mimic(k, sh, AK_03_BrowInnerUp=[(20.7, .4), (o+.3, 1)], AK_25_JawOpen=[(20.8, .03), (o+.3, .2)], **both('Wide', [(20.7, .3), (o+.25, 1.5)]))
     cam(sh, [(20.25, (-.22, -.50, 1.22), (.06, 2.1, 1.30)), (21.85, (-.18, -.30, 1.24), (.06, 2.1, 1.34))], lens=35, fstop=4.5, shake=.006, focus=(.1, 2.0, 1.5)); world((.05, .07, .12), .45); return .55
 def s14(sh):
@@ -119,12 +123,16 @@ def s17(sh):
     dim(s['pin'], sh, [(25.65, 1), (26.72, 1), (26.86, 0)]); n = s['beam'].data.materials[0].node_tree; m3 = [x for x in n.nodes if x.type == 'MATH' and x.operation == 'MULTIPLY' and not x.inputs[1].is_linked][0]; b = m3.inputs[1].default_value
     for t, v in ((25.65, b), (26.72, b), (26.86, 0)): m3.inputs[1].default_value = v; m3.inputs[1].keyframe_insert('default_value', frame=sh.f(t))
     cam(sh, [(25.65, (-.34, 1.95, 1.18), (.03, .0, .78)), (27.75, (-.20, 1.30, .74), (.05, 0, .50))], lens=31, fstop=5, shake=.005, focus=(0, .1, .6)); light('AREA', (-.5, 1.5, 2.1), 3.2, (.45, .62, 1), .8, target=(.1, .05, .9)); return .75
+def palms(p, w=1.0, L=(.25, .050, 1.16), R=(-.30, .055, 1.20)):
+    """Обе ладони лежат на двери."""
+    p.hand('L', V(*L), V(.12, -.10, 1), V(1, .0, -.1), V(1, .6, -.8), w); p.hand('R', V(*R), V(-.12, -.10, 1), V(-1, .0, -.1), V(-1, .6, -.8), w)
 def s18(sh):
     D_ = hall(); dark(D_, 1.0); slit(1.2)['beam'].hide_render = True; EAR = V(.62, .16, 1.50); G = K((27.75, (-.5, .30, 1.35)), (28.75, (-.5, .30, 1.35)), (28.86, (-.55, .1, 1.62)), (29.24, (-.55, .1, 1.62)), (29.36, (-.9, 1.35, 1.40)))
-    def fn(p, t): p.lean(3, twist=-30); p.look(V(-.75, .10, 1.52), .9, maxdeg=46); eyes(p, G(t), lim=34); eye_at(p, (-.045, .185, 1.545+.006*math.sin(t*2)), 1)
+    E_ = K((27.75, (-.02, .27, 1.545)), (28.35, (-.055, .185, 1.540)), (29.22, (-.055, .185, 1.540)), (29.50, (-.015, .300, 1.560)), (30.35, (-.02, .285, 1.555)))
+    def fn(p, t): p.lean(3, twist=-28); p.look(V(-.75, .20, 1.51), .9, maxdeg=52); eyes(p, G(t), lim=34); eye_at(p, E_(t)+V(0, 0, .004*math.sin(t*2)), 1); palms(p)
     k = at_door(sh, 3.0, fn=fn); winks(k, sh, [28.05, 29.30]); mimic(k, sh, AK_03_BrowInnerUp=[(27.75, .4), (29.2, .5), (29.55, 1.2)], AK_25_JawOpen=[(29.2, .02), (29.6, .20)], **both('Wide', [(27.75, .2), (29.2, .3), (29.48, 1.7)]))
     light('AREA', (-.78, .45, 1.15), 3.0, (.60, .80, 1), .25, target=(0, .2, 1.52)); light('AREA', (-.05, .10, .25), 1.6, (.66, .86, 1), .3, target=(-.1, .2, 1.5))
-    cam(sh, [(27.75, (-.80, .62, 1.47), (-.02, .24, 1.50)), (30.35, (-.70, .56, 1.50), (-.03, .22, 1.53))], lens=40, fstop=4, shake=.004, focus=(-.06, .18, 1.55)); return 1.0
+    cam(sh, [(27.75, (-.80, .50, 1.46), (-.01, .26, 1.49)), (30.35, (-.66, .44, 1.50), (-.01, .26, 1.53))], lens=36, fstop=4, shake=.004, focus=(-.06, .18, 1.55)); return 1.0
 def s19(sh):
     G = K((30.35, LENS), (31.50, LENS), (31.62, (.5, -.3, 1.55)), (31.92, (.5, -.3, 1.55)), (32.04, LENS)); hw = K((31.62, 0), (32.16, 1)); le = K((30.35, 15), (31.0, 19), (33.2, 20.5))
     def fn(p, t):
@@ -138,7 +146,7 @@ def s20(sh):
     light('AREA', (.55, 2.1, 1.1), 5.0, (.50, .70, 1), .35, target=(0, .5, 1.5)); cam(sh, [(33.2, (.50, 1.52, 1.47), (-.02, .48, 1.49)), (34.8, (.46, 1.40, 1.49), (.02, .48, 1.53))], lens=40, fstop=4, shake=.005, focus=(0, .5, 1.6)); return 1.0
 def s21(sh):
     D_ = hall(); dark(D_, .0)   # только окно и слабый отсвет стены: ёлка — чёрная фигура в шапке
-    light('AREA', (-.95, 6.55, 1.9), 7, (.40, .58, 1), .5, target=(-.30, 6.85, 1.2)); light('AREA', (.75, 6.2, 1.75), 3.2, (.45, .62, 1), .3, target=(-.30, 5.0, 1.62))
+    light('AREA', (-.95, 6.55, 1.9), 7, (.40, .58, 1), .5, target=(-.30, 6.85, 1.2)); light('AREA', (.75, 5.9, 1.80), 5.5, (.50, .66, 1), .3, target=(-.30, 5.0, 1.64))
     o = cam(sh, [(34.8, (.16, 1.30, 1.50), (-.26, 5.0, 1.50)), (36.5, (.08, 1.95, 1.49), (-.28, 5.0, 1.50))], lens=60, fstop=.8, shake=.010, focus=(-.3, 4.9, 1.4)); FD = K((34.8, 1.05), (35.4, 1.12), (36.5, 1.50))
     for f in range(1, sh.N+1): o.data.dof.focus_distance = FD(sh.t(f)); o.data.dof.keyframe_insert('focus_distance', frame=f)   # глаз не привык к темноте: фигура мутная
     return 1.1
@@ -155,20 +163,21 @@ def s23(sh):
     k = at_door(sh, 3.2, fn=fn); winks(k, sh, [39.15]); mimic(k, sh, AK_03_BrowInnerUp=.9, **both('Wide', [(38.6, .5), (40.1, 1.2), (40.75, 1.4)]))
     light('AREA', (-.35, -.35, 1.45), .8, (.55, .75, 1), .3, target=(0, .3, 1.5)); cam(sh, [(38.6, (-.045, -.50, 1.50), (.0, .25, 1.515)), (40.75, (-.03, -.42, 1.51), (.005, .2, 1.522))], lens=78, fstop=5, shake=.002, focus=(0, .05, EYE)); return .70
 def s24(sh):
-    G = K((40.75, LENS), (45, LENS)); sm = [(40.75, 0), (41.66, 0), (42.45, .95), (43.2, 1.15), (45, 1.2)]
-    def fn(p, t): gaze(p, t, G, hw=.95); p.rot('Head', Quaternion(V(0, 1, 0), math.radians(K((41.7, 0), (42.7, 7))(t)))); eyes(p, G(t))
-    m = guest(sh, -1.30, fn); footlight(); wet([(.13, -1.14, .10), (-.14, -1.18, .12), (0, -1.34, .16), (.3, -1.6, .07), (.10, -1.75, .06)]); sack((.50, -1.50, 0), .78, .4); mimic(m, sh, **grin(sh, sm))
+    G = K((40.75, LENS), (45, LENS)); sm = [(40.75, 0), (41.66, 0), (42.40, 1.15), (43.2, 1.45), (45, 1.45)]
+    le = K((41.66, 0), (42.55, 11), (42.9, 11), (43.6, 1))
+    def fn(p, t): p.lean(le(t)); gaze(p, t, G, hw=.95); p.rot('Head', Quaternion(V(0, 1, 0), math.radians(K((41.7, 0), (42.6, 9))(t)))); eyes(p, G(t))
+    m = guest(sh, -1.30, fn); footlight(); wet([(.13, -1.14, .10), (-.14, -1.18, .12), (0, -1.34, .16), (.3, -1.6, .07), (.10, -1.75, .06)]); sack((.50, -1.50, 0), .78, .4); mimic(m, sh, **grin(sh, sm)); stache(m, sh, sm)
     p = m['pose']   # пальцы ног: шевельнулись дважды
     for sd, d in (('L', 0), ('R', .22)):
         b = m['arm'].pose.bones[f'Bip01 {sd} Toe0']; fc = [c for c in lib.fcurves(m['arm']) if c.data_path == b.path_from_id('rotation_quaternion')]; q0 = b.rotation_quaternion.copy(); tw = K((43.95+d, 0), (44.08+d, 1), (44.22+d, 0), (44.34+d, .7), (44.5+d, 0))
         for f in range(1, sh.N+1):
             S().frame_set(f); q = Quaternion([c.evaluate(f) for c in sorted(fc, key=lambda c: c.array_index)])@Quaternion(V(0, 0, 1), math.radians(13*tw(sh.t(f))))
             for c in fc: c.keyframe_points[f].co.y = q[c.array_index]
-    peepcam(sh, [(40.75, 21, -3.5), (42.95, 22.5, -3.5), (43.72, 19, -38), (45, 23.5, -42)]); return COLD
+    peepcam(sh, [(40.75, 24, -2), (41.5, 25, -1.5), (42.65, 34, -2.5), (42.95, 34, -3), (43.66, 19, -38), (45, 23.5, -42)]); return COLD
 def s26(sh):
     le = K((45, 15), (45.5, 17.5), (46.2, 13), (46.49, 13)); G = K((45, LENS), (45.72, LENS), (45.84, (.25, -.2, 1.34))); H = K((45, LENS), (45.80, LENS), (46.15, (.10, -.15, 1.44))); hd = K((45.45, 0), (46.10, 1)); pr = K((46.14, 0), (46.22, 1))
     def fn(p, t): p.lean(le(t)); ring_hand(p, hd(t), pr(t)); gaze(p, t, G, H, hw=.95)
-    m = guest(sh, -.66, fn, ct=.6); mimic(m, sh, **grin(sh, [(45, 1.25), (45.7, 1.15), (46.49, .35)])); sack((-.52, -1.35, 0), .78, .4); peepcam(sh, [(45, 11.2, 1), (46.49, 9.5, 0)]); return COLD
+    m = guest(sh, -.66, fn, ct=.6); q_ = [(45, 1.4), (45.7, 1.3), (46.49, .35)]; mimic(m, sh, **grin(sh, q_)); stache(m, sh, q_); sack((-.52, -1.35, 0), .78, .4); peepcam(sh, [(45, 11.2, 1), (46.49, 9.5, 0)]); return COLD
 
 if __name__ == '__main__':
     name, W, spp, a3 = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]; sh = Shot(name, *T[name]); t0 = time.time(); reset(W, W*16//9, spp); ex = globals()[name](sh); S().view_settings.exposure = ex+float(os.environ.get('DEXP', 0)); out = os.environ.get('OUT', 'mz_')+name; i, n = map(int, os.environ.get('PART', '0/1').split('/'))
